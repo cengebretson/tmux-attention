@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-12-10
+
 ### Fixed
 
 - Preserve empty source and reason fields in pane listings.
@@ -455,7 +457,8 @@ who can run tmux can set the option too.
   server and a GitHub Actions CI workflow running ShellCheck and the tests.
 - Documentation: `README.md` and `docs/hooks.md`.
 
-[Unreleased]: https://github.com/cengebretson/tmux-attention/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/cengebretson/tmux-attention/compare/v0.17.1...HEAD
+[0.17.1]: https://github.com/cengebretson/tmux-attention/compare/v0.16.0...v0.17.1
 [0.17.0]: https://github.com/cengebretson/tmux-attention/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/cengebretson/tmux-attention/compare/v0.15.1...v0.16.0
 [0.15.1]: https://github.com/cengebretson/tmux-attention/compare/v0.15.0...v0.15.1
