@@ -26,8 +26,9 @@ set_default_option "@tmux_attention_icon_blocked" ""
 set_default_option "@tmux_attention_icon_review" "󰛨"
 set_default_option "@tmux_attention_icon_done" ""
 set_default_option "@tmux_attention_icon_working" "󰚩"
-set_default_option "@tmux_attention_clear_delay" "8"
+set_default_option "@tmux_attention_clear_delay" "4"
 set_default_option "@tmux_attention_clear_on_view" "on"
+set_default_option "@tmux_attention_clear_states" "input blocked review done"
 
 # Optional tmux 3.8 features. Both are off by default so upgrading the plugin
 # never changes how an existing setup behaves.

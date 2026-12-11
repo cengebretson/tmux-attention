@@ -18,9 +18,8 @@ See `README.md` for what the plugin does, its parts (TPM plugin, CLI, agent hook
   branch-matched worktree metadata, maps agent event names to states, `get`/`list`
   in text or JSON, prints status snippets, `doctor [--probe]`, `version`.
 - `scripts/clear-after-delay` — schedules the delayed marker clear. No-ops when the
-  pane has no marker or `@tmux_attention_clear_on_view` is off; compares
-  `@agent_pane_attention_updated_at` so a marker re-set during the delay survives;
-  delegates to the CLI so the window summary is recomputed after a pane clear.
+  pane has no marker or `@tmux_attention_clear_on_view` is off; checks the configured states, pane visibility, and marker ID
+  at expiry, then refreshes the window summary.
 - `scripts/setup` — installs agent hooks (via `install-hooks`) and a managed,
   marker-delimited status snippet in `~/.tmux.conf` (timestamped backups, pruned to five).
 - `scripts/install-hooks` — installs/uninstalls/reports Claude Code and Codex hook

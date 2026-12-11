@@ -104,7 +104,7 @@ pass "tmux-attention.tmux has valid bash syntax"
 
 "$ROOT_DIR/tmux-attention.tmux"
 
-assert_eq "8" "$(tmux_test show-option -gqv @tmux_attention_clear_delay)" "default clear delay is set"
+assert_eq "4" "$(tmux_test show-option -gqv @tmux_attention_clear_delay)" "default clear delay is set"
 assert_eq "on" "$(tmux_test show-option -gqv @tmux_attention_clear_on_view)" "default clear-on-view is set"
 
 status="$(tmux_test show-option -gqv @tmux_attention_status)"
@@ -161,6 +161,50 @@ assert_eq "review" "$(tmux_test show-options -pqv -t "$pane" @agent_pane_attenti
 tmux_test set-option -p -t "$pane" @agent_pane_attention ''
 tmux_test set-option -gqu @tmux_attention_clear_delay
 tmux_test set-option -gq @tmux_attention_clear_on_view "on"
+
+# Attach a control client to a grouped session so visibility must be checked
+# across sessions. Exercise the same expiry command used by the timer.
+mirror="attention-view-test"
+tmux_test new-session -d -s "$mirror" -t tmux-attention-test
+tmux_test select-window -t "$mirror:0"
+mkfifo "$TMP_BIN/client-input"
+exec 9<>"$TMP_BIN/client-input"
+"$REAL_TMUX" -S "$SOCKET_PATH" -C attach -t "$mirror" <&9 >"$TMP_BIN/client-output" &
+client_pid=$!
+i=0
+while [ "$(tmux_test display-message -p -t "$mirror" '#{session_attached}')" = 0 ]; do
+	i=$((i + 1)); [ "$i" -lt 50 ] || fail "control client did not attach"
+	sleep 0.1
+done
+tmux_test set-option -g @tmux_attention_clear_states 'review done'
+tmux_test set-option -g @tmux_attention_clear_delay 60
+marker_cli="$ROOT_DIR/scripts/tmux-attention"
+expire="$ROOT_DIR/scripts/clear-after-delay"
+"$marker_cli" blocked --target "$pane"
+id="$(tmux_test show-option -pqv -t "$pane" @agent_pane_attention_id)"
+"$expire" "$pane" "$id"
+assert_eq blocked "$(tmux_test show-option -pqv -t "$pane" @agent_pane_attention)" "blocked persists while viewed"
+"$marker_cli" review --target "$pane"
+old="$(tmux_test show-option -pqv -t "$pane" @agent_pane_attention_id)"
+"$marker_cli" review --target "$pane"
+id="$(tmux_test show-option -pqv -t "$pane" @agent_pane_attention_id)"
+[ -n "$id" ] && [ "$old" != "$id" ] || fail "marker IDs must change with each write"
+"$expire" "$pane" "$old"
+assert_eq review "$(tmux_test show-option -pqv -t "$pane" @agent_pane_attention)" "replacement survives stale timer"
+tmux_test select-window -t "$mirror:1"
+"$expire" "$pane" "$id"
+assert_eq review "$(tmux_test show-option -pqv -t "$pane" @agent_pane_attention)" "a quick visit leaves the marker intact"
+tmux_test set-option -g @tmux_attention_clear_delay 1
+tmux_test select-window -t "$mirror:0"
+"$expire" "$pane"
+sleep 2
+assert_eq "" "$(tmux_test show-option -pqv -t "$pane" @agent_pane_attention)" "viewed review clears after the delay"
+tmux_test detach-client -s "$mirror"
+wait "$client_pid" || true
+exec 9>&-
+tmux_test kill-session -t "$mirror"
+tmux_test set-option -g @tmux_attention_clear_states 'input blocked review done'
+tmux_test set-option -g @tmux_attention_clear_delay 4
 
 TMUX_PANE="$pane" "$ROOT_DIR/scripts/tmux-attention" blocked
 assert_eq "blocked" "$(tmux_test show-options -pqv -t "$pane" @agent_pane_attention)" "CLI sets pane-local blocked state"

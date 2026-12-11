@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Clear viewed markers after four seconds by default. Set `@tmux_attention_clear_states "review done"` to keep input and blocked markers until handled. Delayed clears check pane visibility and marker identity at expiry.
+
 ## [0.17.1] - 2026-12-10
 
 ### Fixed

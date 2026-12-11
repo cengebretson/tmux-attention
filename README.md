@@ -93,13 +93,20 @@ set -g @tmux_attention_icon_blocked ""
 set -g @tmux_attention_icon_review "󰛨"
 set -g @tmux_attention_icon_done ""
 set -g @tmux_attention_icon_working "󰚩"
-set -g @tmux_attention_clear_delay "8"
+set -g @tmux_attention_clear_delay "4"
 set -g @tmux_attention_clear_on_view "on"
+# Optional: keep input and blocked markers until cleared explicitly or by a hook.
+# set -g @tmux_attention_clear_states "review done"
 set -g @tmux_attention_tab_mode "preserve" # preserve, smart, compact, or context
 set -g @tmux_attention_tab_separator " · "
 
 set -g @plugin 'cengebretson/tmux-attention'
 ```
+
+By default all four states can clear on view. Set `@tmux_attention_clear_states`
+to a space-separated list to choose which ones expire. At the end of the delay,
+the same marker must still be present and an attached client must still have
+that pane active. This also works when the client is viewing a grouped session.
 
 Catppuccin example:
 

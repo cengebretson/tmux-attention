@@ -305,16 +305,22 @@ require_target() {
 	return 1
 }
 
+new_marker_id() {
+	# One opaque generation per write, including repeated events in one second.
+	LC_ALL=C od -An -N16 -tx1 /dev/urandom | tr -d ' \n'
+}
+
 set_attention() {
 	attention_state="$1"
 
-	# Write all four marker options in one tmux invocation (\;-separated
-	# commands): these run on every hook event, so avoid four round trips.
+	# Write marker options in one tmux invocation (\;-separated
+	# commands) to avoid a round trip per option.
 	case "$attention_state" in
 		clear|none|off)
 			tmux set-option -pq -t "$target" @agent_pane_attention '' \; \
 				set-option -pq -t "$target" @agent_pane_attention_source '' \; \
 				set-option -pq -t "$target" @agent_pane_attention_reason '' \; \
+				set-option -pq -t "$target" @agent_pane_attention_id '' \; \
 				set-option -pq -t "$target" @agent_pane_attention_updated_at '' \; \
 				set-option -pq -t "$target" @agent_pane_attention_verified ''
 			recompute_window_summary
@@ -322,9 +328,11 @@ set_attention() {
 			;;
 	esac
 
+	marker_id="$(new_marker_id)"
 	tmux set-option -pq -t "$target" @agent_pane_attention "$attention_state" \; \
 		set-option -pq -t "$target" @agent_pane_attention_source "$source" \; \
 		set-option -pq -t "$target" @agent_pane_attention_reason "$reason" \; \
+		set-option -pq -t "$target" @agent_pane_attention_id "$marker_id" \; \
 		set-option -pq -t "$target" @agent_pane_attention_updated_at "$(date +%s)" \; \
 		set-option -pq -t "$target" @agent_pane_attention_verified "$write_verified"
 	recompute_window_summary
@@ -376,6 +384,7 @@ claim_pane() {
 		set-option -pq -t "$target" @agent_pane_attention '' \; \
 		set-option -pq -t "$target" @agent_pane_attention_source '' \; \
 		set-option -pq -t "$target" @agent_pane_attention_reason '' \; \
+		set-option -pq -t "$target" @agent_pane_attention_id '' \; \
 		set-option -pq -t "$target" @agent_pane_attention_updated_at '' \; \
 		set-option -pq -t "$target" @agent_pane_attention_verified '' \; \
 		set-option -pq -t "$target" @agent_pane_context_override '' \; \
@@ -997,6 +1006,7 @@ set_turn_start() {
 	tmux set-option -pq -t "$target" @agent_pane_attention '' \; \
 		set-option -pq -t "$target" @agent_pane_attention_source '' \; \
 		set-option -pq -t "$target" @agent_pane_attention_reason '' \; \
+		set-option -pq -t "$target" @agent_pane_attention_id '' \; \
 		set-option -pq -t "$target" @agent_pane_attention_updated_at '' \; \
 		set-option -pq -t "$target" @agent_pane_context_active '1' \; \
 		set-option -pq -t "$target" @agent_pane_context_project "$project" \; \
@@ -1091,6 +1101,7 @@ set_turn_done() {
 
 	: "${source:=turn}"
 	: "${reason:=response_ready}"
+	marker_id="$(new_marker_id)"
 	updated_at="$(date +%s)"
 
 	# Apply the completed-turn transition in one tmux command queue so the pane
@@ -1098,6 +1109,7 @@ set_turn_done() {
 	tmux set-option -pq -t "$target" @agent_pane_attention 'done' \; \
 		set-option -pq -t "$target" @agent_pane_attention_source "$source" \; \
 		set-option -pq -t "$target" @agent_pane_attention_reason "$reason" \; \
+		set-option -pq -t "$target" @agent_pane_attention_id "$marker_id" \; \
 		set-option -pq -t "$target" @agent_pane_attention_updated_at "$updated_at" \; \
 		set-option -pq -t "$target" @agent_pane_context_active '' \; \
 		set-option -pq -t "$target" @agent_pane_context_project '' \; \
@@ -1109,19 +1121,7 @@ set_turn_done() {
 }
 
 schedule_clear_if_viewed() {
-	# Only a marker on the pane actually being viewed should auto-clear. Another
-	# pane may be visible in the same active window while retaining its marker.
-	attached_active="$(tmux display-message -p -t "$target" '#{session_attached} #{window_active} #{pane_active}' 2>/dev/null || printf '0 0 0')"
-	# shellcheck disable=SC2086  # intentional split of three space-delimited flags
-	set -- $attached_active
-	attached="${1:-0}"
-	active_window="${2:-0}"
-	active_pane="${3:-0}"
-
-	if [ "$attached" != "0" ] && [ "$active_window" = "1" ] && [ "$active_pane" = "1" ]; then
-		script_dir="$TMUX_ATTENTION_DIR"
-		"$script_dir/clear-after-delay" "$target"
-	fi
+	"$TMUX_ATTENTION_DIR/clear-after-delay" "$target"
 }
 
 print_get() {
