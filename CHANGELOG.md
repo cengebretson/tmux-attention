@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Preserve empty source and reason fields in pane listings.
+
 ## [0.17.0] - 2026-11-11
 
 ### Added

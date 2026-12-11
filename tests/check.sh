@@ -458,6 +458,11 @@ list_json="$("$ROOT_DIR/scripts/tmux-attention" list --session tmux-attention-te
 assert_contains '"window_name":"target"' "$list_json" "CLI JSON list includes window name"
 assert_contains "\"pane_id\":\"$target_pane\"" "$list_json" "CLI JSON list includes pane identity"
 assert_contains '"source":"moshi"' "$list_json" "CLI JSON list includes metadata"
+"$ROOT_DIR/scripts/tmux-attention" review --target "$target_pane"
+stamp="$(tmux_test show-options -pqv -t "$target_pane" @agent_pane_attention_updated_at)"
+list_json="$("$ROOT_DIR/scripts/tmux-attention" list --session tmux-attention-test --format json)"
+assert_contains "\"source\":null,\"reason\":null,\"updated_at\":\"$stamp\"" "$list_json" "list preserves empty marker metadata"
+
 
 "$ROOT_DIR/scripts/tmux-attention" event approval_required --target "$target_pane" --source moshi
 assert_eq "input" "$(tmux_test show-options -pqv -t "$target_pane" @agent_pane_attention)" "CLI event maps approval_required to pane-local input"

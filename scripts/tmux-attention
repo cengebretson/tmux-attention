@@ -1182,19 +1182,19 @@ print_get() {
 }
 
 print_list() {
-	tab="$(printf '\t')"
+	separator="$(printf '\037')"
 	if [ -n "$session" ]; then
-		list_output="$(tmux list-panes -s -t "$session" -F "#{session_name}${tab}#{window_index}${tab}#{window_id}${tab}#{window_name}${tab}#{pane_index}${tab}#{pane_id}${tab}#{@agent_pane_attention}${tab}#{@agent_pane_attention_source}${tab}#{@agent_pane_attention_reason}${tab}#{@agent_pane_attention_updated_at}" 2>/dev/null)" || {
+		list_output="$(tmux list-panes -s -t "$session" -F "#{session_name}${separator}#{window_index}${separator}#{window_id}${separator}#{window_name}${separator}#{pane_index}${separator}#{pane_id}${separator}#{@agent_pane_attention}${separator}#{@agent_pane_attention_source}${separator}#{@agent_pane_attention_reason}${separator}#{@agent_pane_attention_updated_at}" 2>/dev/null)" || {
 			printf 'tmux-attention: invalid session: %s\n' "$session" >&2
 			return 1
 		}
 	else
-		list_output="$(tmux list-panes -a -F "#{session_name}${tab}#{window_index}${tab}#{window_id}${tab}#{window_name}${tab}#{pane_index}${tab}#{pane_id}${tab}#{@agent_pane_attention}${tab}#{@agent_pane_attention_source}${tab}#{@agent_pane_attention_reason}${tab}#{@agent_pane_attention_updated_at}" 2>/dev/null)" || return 1
+		list_output="$(tmux list-panes -a -F "#{session_name}${separator}#{window_index}${separator}#{window_id}${separator}#{window_name}${separator}#{pane_index}${separator}#{pane_id}${separator}#{@agent_pane_attention}${separator}#{@agent_pane_attention_source}${separator}#{@agent_pane_attention_reason}${separator}#{@agent_pane_attention_updated_at}" 2>/dev/null)" || return 1
 	fi
 
 	case "$format" in
 		text)
-			printf '%s\n' "$list_output" | while IFS="$(printf '\t')" read -r session_name window_index _window_id _window_name pane_index _pane_id state_value _source_value _reason_value _updated_at_value; do
+			printf '%s\n' "$list_output" | while IFS="$separator" read -r session_name window_index _window_id _window_name pane_index _pane_id state_value _source_value _reason_value _updated_at_value; do
 				if [ -n "$state_value" ]; then
 					printf '%s:%s.%s %s\n' "$session_name" "$window_index" "$pane_index" "$state_value"
 				fi
@@ -1203,7 +1203,7 @@ print_list() {
 		json)
 			printf '['
 			first="true"
-			printf '%s\n' "$list_output" | while IFS="$(printf '\t')" read -r session_name window_index window_id window_name pane_index pane_id state_value source_value reason_value updated_at_value; do
+			printf '%s\n' "$list_output" | while IFS="$separator" read -r session_name window_index window_id window_name pane_index pane_id state_value source_value reason_value updated_at_value; do
 				if [ -z "$state_value" ]; then
 					continue
 				fi
