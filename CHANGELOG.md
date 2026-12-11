@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `tmux-attention why` shows the current pane and window markers and the last eight pane attention events.
+
 ## [0.18.0] - 2026-12-11
 
 ### Changed

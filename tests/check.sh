@@ -191,6 +191,7 @@ id="$(tmux_test show-option -pqv -t "$pane" @agent_pane_attention_id)"
 [ -n "$id" ] && [ "$old" != "$id" ] || fail "marker IDs must change with each write"
 "$expire" "$pane" "$old"
 assert_eq review "$(tmux_test show-option -pqv -t "$pane" @agent_pane_attention)" "replacement survives stale timer"
+assert_contains "ignored timer $old; kept" "$("$marker_cli" why --target "$pane")" "history explains stale timer"
 tmux_test select-window -t "$mirror:1"
 "$expire" "$pane" "$id"
 assert_eq review "$(tmux_test show-option -pqv -t "$pane" @agent_pane_attention)" "a quick visit leaves the marker intact"
@@ -199,6 +200,7 @@ tmux_test select-window -t "$mirror:0"
 "$expire" "$pane"
 sleep 2
 assert_eq "" "$(tmux_test show-option -pqv -t "$pane" @agent_pane_attention)" "viewed review clears after the delay"
+assert_contains "view timer cleared  review" "$("$marker_cli" why --target "$pane")" "history explains automatic clear"
 tmux_test detach-client -s "$mirror"
 wait "$client_pid" || true
 exec 9>&-
@@ -241,6 +243,7 @@ assert_eq "review" "$(tmux_test show-options -pqv -t "$other_pane" @agent_pane_a
 assert_eq "input" "$(tmux_test show-options -pqv -t "$target_pane" @agent_pane_attention)" "first pane keeps its independent input state"
 assert_eq "input" "$(tmux_test show-window-option -t "$target_pane" -v @agent_attention)" "window summary chooses highest-priority pane state"
 assert_eq "approval_required" "$(tmux_test show-window-option -t "$target_pane" -v @agent_attention_reason)" "window summary carries winning pane reason"
+assert_contains "input $target_pane" "$("$marker_cli" why --target "$other_pane")" "history identifies the winning sibling pane"
 
 "$ROOT_DIR/scripts/tmux-attention" clear --target "$target_pane"
 assert_eq "review" "$(tmux_test show-window-option -t "$target_pane" -v @agent_attention)" "clearing one pane reveals the next-highest window state"
@@ -944,6 +947,7 @@ assert_eq "" "$(tmux_test show-options -pqv -t "$owner_pane" @agent_pane_attenti
 "$ROOT_DIR/scripts/tmux-attention" claim --owner agent-1 --target "$owner_pane"
 assert_eq "agent-1" "$(tmux_test show-options -pqv -t "$owner_pane" @agent_pane_owner)" "claim stamps the pane owner"
 assert_eq "" "$(tmux_test show-options -pqv -t "$owner_pane" @agent_pane_attention)" "claim clears the marker the pane inherited"
+assert_contains "(no recorded events)" "$("$marker_cli" why --target "$owner_pane")" "claim resets history"
 assert_eq "" "$(tmux_test show-options -pqv -t "$owner_pane" @agent_pane_context_override)" "claim clears an inherited project override"
 assert_eq "" "$(tmux_test show-options -pqv -t "$owner_pane" @agent_pane_context_slug)" "claim clears an inherited project slug"
 
@@ -976,6 +980,14 @@ assert_eq "" "$(tmux_test show-options -pqv -t "$owner_pane" @agent_pane_context
 owner_json="$("$ROOT_DIR/scripts/tmux-attention" get --target "$owner_pane" --format json)"
 assert_contains '"owner":"agent-9"' "$owner_json" "get json reports the pane owner"
 assert_contains '"verified":true' "$owner_json" "get json reports verification"
+
+for event in 1 2 3 4 5 6 7 8 9; do
+	"$marker_cli" input --target "$owner_pane" --reason "request-$event"
+done
+history="$("$marker_cli" why --target "$owner_pane")"
+assert_not_contains "request-1" "$history" "history evicts older entries"
+assert_contains "reason=request-9" "$(printf '%s\n' "$history" | sed -n '/ id=/{p;q;}')" "newest marker appears first"
+assert_eq "8" "$(printf '%s\n' "$history" | awk '/ id=/ {n++} END {print n}')" "history is capped at eight entries"
 
 claim_rc=0
 "$ROOT_DIR/scripts/tmux-attention" claim --target "$owner_pane" >/dev/null 2>&1 || claim_rc=$?

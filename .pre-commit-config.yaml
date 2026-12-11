@@ -6,7 +6,7 @@ repos:
     hooks:
       - id: shellcheck
         name: shellcheck
-        entry: shellcheck
+        entry: shellcheck -x
         language: system
         files: '^(scripts/.*|tests/check\.sh|tmux-attention\.tmux)$'
 

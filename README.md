@@ -4,6 +4,15 @@
 
 Generic attention marker for terminal agents running inside tmux.
 
+## Attention history
+
+Run `tmux-attention why` in a pane, or use `tmux-attention why --target %12`
+from another pane. The first two lines show the pane marker and the pane
+supplying the window marker. The newest eight events follow, including marker
+writes, clears, and stale view timers that kept a replacement marker. Each row
+shows local time, state, source, reason, and marker ID. History lives in tmux
+memory and resets when the pane is claimed, disowned, or closed.
+
 ## Requirements
 
 - tmux

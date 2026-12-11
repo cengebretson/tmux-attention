@@ -27,11 +27,20 @@ if [ "$#" -eq 2 ]; then
 	# Compare and clear inside the tmux command queue. A separate read followed
 	# by a CLI clear could erase a replacement marker between the two commands.
 	condition="#{&&:$ready,#{==:#{@agent_pane_attention_id},$id}}"
-	clear=""
+	# shellcheck source=scripts/history.sh
+	. "$script_dir/history.sh"
+	clear="$(history_commands "$pane" 'view timer cleared')"
 	for field in attention attention_id attention_source attention_reason attention_updated_at attention_verified; do
 		clear="${clear:+$clear ; }set-option -pq -t $pane @agent_pane_$field ''"
 	done
-	tmux if-shell -F -t "$pane" "$condition" "$clear" 2>/dev/null || exit 0
+	# A timer from a previous owner has no matching entry after a claim.
+	known=0
+	for slot in 0 1 2 3 4 5 6 7; do
+		known="#{||:$known,#{m:* id=$id,#{@agent_history_$slot}}}"
+	done
+	stale="#{&&:#{@agent_pane_attention_id},#{&&:#{!=:#{@agent_pane_attention_id},$id},$known}}"
+	tmux if-shell -F -t "$pane" "$condition" "$clear" \; \
+		if-shell -F -t "$pane" "$stale" "$(history_commands "$pane" "ignored timer $id; kept")" 2>/dev/null || exit 0
 	"$script_dir/tmux-attention" refresh --target "$pane" >/dev/null 2>&1 || true
 	exit 0
 fi

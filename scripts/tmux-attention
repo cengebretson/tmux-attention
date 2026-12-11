@@ -18,6 +18,8 @@ tmux_attention_dir() {
 }
 
 TMUX_ATTENTION_DIR="$(tmux_attention_dir)"
+# shellcheck source=scripts/history.sh
+. "$TMUX_ATTENTION_DIR/history.sh"
 TMUX_ATTENTION_VERSION="$(cat "$TMUX_ATTENTION_DIR/../VERSION" 2>/dev/null || echo unknown)"
 
 usage() {
@@ -28,6 +30,7 @@ Usage: tmux-attention [input|blocked|review|done|clear] [--target <tmux-target>]
        tmux-attention event <event> [--target <tmux-target>]
                       [--source <source>] [--reason <reason>]
        tmux-attention get [--target <tmux-target>] [--format text|json]
+       tmux-attention why [--target <tmux-target>]
        tmux-attention list [--session <session>] [--format text|json]
        tmux-attention turn-start [--project <project>] [--slug <slug>]
                                  [--target <tmux-target>]
@@ -317,7 +320,8 @@ set_attention() {
 	# commands) to avoid a round trip per option.
 	case "$attention_state" in
 		clear|none|off)
-			tmux set-option -pq -t "$target" @agent_pane_attention '' \; \
+			tmux if-shell -F -t "$target" '#{@agent_pane_attention}' "$(history_commands "$target" "${event_type:-manual} cleared")" \; \
+				set-option -pq -t "$target" @agent_pane_attention '' \; \
 				set-option -pq -t "$target" @agent_pane_attention_source '' \; \
 				set-option -pq -t "$target" @agent_pane_attention_reason '' \; \
 				set-option -pq -t "$target" @agent_pane_attention_id '' \; \
@@ -334,7 +338,8 @@ set_attention() {
 		set-option -pq -t "$target" @agent_pane_attention_reason "$reason" \; \
 		set-option -pq -t "$target" @agent_pane_attention_id "$marker_id" \; \
 		set-option -pq -t "$target" @agent_pane_attention_updated_at "$(date +%s)" \; \
-		set-option -pq -t "$target" @agent_pane_attention_verified "$write_verified"
+		set-option -pq -t "$target" @agent_pane_attention_verified "$write_verified" \; \
+		if-shell -F -t "$target" 1 "$(history_commands "$target" marked)"
 	recompute_window_summary
 }
 
@@ -381,6 +386,7 @@ claim_pane() {
 	# Clear any inherited marker as the pane changes hands, so a new agent never
 	# starts life wearing the previous occupant's state.
 	tmux set-option -pq -t "$target" @agent_pane_owner "$owner" \; \
+		if-shell -F -t "$target" 1 "$(history_commands "$target" reset)" \; \
 		set-option -pq -t "$target" @agent_pane_attention '' \; \
 		set-option -pq -t "$target" @agent_pane_attention_source '' \; \
 		set-option -pq -t "$target" @agent_pane_attention_reason '' \; \
@@ -511,6 +517,7 @@ disown_pane() {
 	# outlive the stamp -- a marker claiming verification with nothing to have
 	# verified it against is worse than an unverified one.
 	tmux set-option -pq -t "$target" @agent_pane_owner '' \; \
+		if-shell -F -t "$target" 1 "$(history_commands "$target" reset)" \; \
 		set-option -pq -t "$target" @agent_pane_attention_verified '' \; \
 		set-option -pq -t "$target" @agent_pane_context_override '' \; \
 		set-option -pq -t "$target" @agent_pane_context_slug ''
@@ -576,6 +583,7 @@ recompute_window_summary() {
 					if (state_rank > best_rank || (state_rank == best_rank && state_rank > 0 && ($5 + 0) > best_time)) {
 						best_rank = state_rank
 						best_time = $5 + 0
+						best_pane = $1
 						best_state = $2
 						best_source = $3
 						best_reason = $4
@@ -583,15 +591,17 @@ recompute_window_summary() {
 					}
 				}
 				END {
-					if (best_rank > 0) printf "%s\n%s\n%s\n%s\n", best_state, best_source, best_reason, best_updated_at
+					if (best_rank > 0) printf "%s\n%s\n%s\n%s\n%s\n", best_state, best_source, best_reason, best_updated_at, best_pane
 				}
 			'
 	)"
+	attention_pane=""
 	attention_state=""
 	attention_source=""
 	attention_reason=""
 	attention_updated_at=""
 	if [ -n "$attention_row" ]; then
+		attention_pane="$(printf '%s\n' "$attention_row" | sed -n '5p')"
 		attention_state="$(printf '%s\n' "$attention_row" | sed -n '1p')"
 		attention_source="$(printf '%s\n' "$attention_row" | sed -n '2p')"
 		attention_reason="$(printf '%s\n' "$attention_row" | sed -n '3p')"
@@ -668,6 +678,7 @@ recompute_window_summary() {
 	# These window options are a derived compatibility/status summary. Pane
 	# options above remain authoritative when more than one agent shares a window.
 	tmux set-window-option -q -t "$window_id" @agent_attention "$attention_state" \; \
+		set-window-option -q -t "$window_id" @agent_attention_pane "$attention_pane" \; \
 		set-window-option -q -t "$window_id" @agent_attention_source "$attention_source" \; \
 		set-window-option -q -t "$window_id" @agent_attention_reason "$attention_reason" \; \
 		set-window-option -q -t "$window_id" @agent_attention_updated_at "$attention_updated_at" \; \
@@ -1003,7 +1014,8 @@ set_turn_start() {
 
 	# A submitted prompt both begins this pane's active turn and resolves this
 	# pane's previous input marker.
-	tmux set-option -pq -t "$target" @agent_pane_attention '' \; \
+	tmux if-shell -F -t "$target" '#{@agent_pane_attention}' "$(history_commands "$target" "turn-start cleared")" \; \
+		set-option -pq -t "$target" @agent_pane_attention '' \; \
 		set-option -pq -t "$target" @agent_pane_attention_source '' \; \
 		set-option -pq -t "$target" @agent_pane_attention_reason '' \; \
 		set-option -pq -t "$target" @agent_pane_attention_id '' \; \
@@ -1116,7 +1128,8 @@ set_turn_done() {
 		set-option -pq -t "$target" @agent_pane_context_tab_project '' \; \
 		set-option -pq -t "$target" @agent_pane_context_specific '' \; \
 		set-option -pq -t "$target" @agent_pane_activity '' \; \
-		set-option -pq -t "$target" @agent_pane_context_updated_at ''
+		set-option -pq -t "$target" @agent_pane_context_updated_at '' \; \
+		if-shell -F -t "$target" 1 "$(history_commands "$target" marked)"
 	recompute_window_summary
 }
 
@@ -1548,7 +1561,7 @@ case "$state" in
 				;;
 		esac
 		;;
-	get|list|turn-start|turn-active|turn-stop|turn-done|refresh|claim|disown|command-start|pr-fetch)
+	why|get|list|turn-start|turn-active|turn-stop|turn-done|refresh|claim|disown|command-start|pr-fetch)
 		;;
 	summary)
 		case "$summary_action" in
@@ -1612,6 +1625,24 @@ EOF
 esac
 
 case "$state" in
+	why)
+		require_target || exit 1
+		rows='Pane #{pane_id}   #{?@agent_pane_attention,#{@agent_pane_attention},clear}
+Window #{window_id}   #{?@agent_attention,#{@agent_attention} #{@agent_attention_pane},clear}
+Priority: input > blocked > review > done (newest wins a tie)
+
+Recent attention, newest first'
+		rows="$rows
+#{?@agent_history_0,#{@agent_history_0},(no recorded events)}"
+		for slot in 1 2 3 4 5 6 7; do
+			rows="$rows
+#{@agent_history_$slot}"
+		done
+		output="$(tmux display-message -p -t "$target" "$rows")" || exit 1
+		[ -n "$output" ] || { report_invalid_target; exit 1; }
+		printf '%s\n' "$output" | awk 'NF {gsub(/[[:cntrl:]]/, "?"); print}'
+		exit 0
+		;;
 	get)
 		if ! command -v tmux >/dev/null 2>&1; then
 			printf 'tmux-attention: tmux command is not available\n' >&2
@@ -1675,6 +1706,14 @@ if [ -z "$target" ]; then
 	printf '\a'
 	exit 0
 fi
+
+case "$state" in
+	input|blocked|review|done|clear|none|off|turn-start|turn-done|claim|disown)
+		pane="$(tmux display-message -p -t "$target" '#{pane_id}')" || { report_invalid_target; exit 1; }
+		case "$pane" in %*[!0-9]*|%|'') report_invalid_target; exit 1 ;; %*) ;; *) report_invalid_target; exit 1 ;; esac
+		target="$pane"
+		;;
+esac
 
 case "$state" in
 	claim)
