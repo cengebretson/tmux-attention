@@ -6,6 +6,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Support marker-specific acknowledgement, timed snoozing, recent clears and configured icons in history.
+
+### Fixed
+
+- Reset the clear delay when returning to a pane and track ownership verification on each turn transition.
+
 ## [0.19.0] - 2026-12-11
 
 ### Added

@@ -6,6 +6,21 @@ history_commands() {
 	hist_pane=$1
 	hist_action=$2
 	case "$hist_pane" in %*[!0-9]*|%|'') return 1 ;; %*) ;; *) return 1 ;; esac
+	# Retain one structured receipt per pane for the cross-pane Recent view.
+	case "$hist_action" in
+		*cleared)
+			printf "set-option -pqF -t %s @agent_last_clear '%s\t#{@agent_pane_attention}\t#{@agent_pane_attention_reason}' ; " \
+				"$hist_pane" "$(date +%s)"
+			;;
+		reset)
+			printf 'set-option -pqu -t %s @agent_last_clear ; ' "$hist_pane"
+			;;
+	esac
+	case "$hist_action" in
+		marked|reset|*cleared|resumed)
+			printf 'set-option -pqu -t %s @agent_pane_snooze_until ; ' "$hist_pane"
+			;;
+	esac
 	hist_slot=7
 	while [ "$hist_slot" -gt 0 ]; do
 		if [ "$hist_action" = reset ]; then

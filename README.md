@@ -13,6 +13,23 @@ writes, clears, and stale view timers that kept a replacement marker. Each row
 shows local time, state, source, reason, and marker ID. History lives in tmux
 memory and resets when the pane is claimed, disowned, or closed.
 
+### Inbox actions
+
+The tmux-fzf-jump inbox uses the marker ID captured when it listed a pane.
+To do the same from a script, read `marker_id` from `tmux-attention get --format json`
+and pass it to one of these commands.
+
+```sh
+tmux-attention ack --target %12 --marker-id "$id"
+tmux-attention snooze --target %12 --marker-id "$id" --minutes 15
+```
+
+Acknowledging clears the selected marker. Snoozing hides it from the window
+and pending queue for 5, 15, 30, or 60 minutes. The pane keeps the marker,
+and JSON reports its `snooze_until` Unix timestamp. A replacement is visible
+immediately. A stale action leaves the replacement alone. Recent shows the
+last cleared marker per open pane and resets with pane ownership.
+
 ## Requirements
 
 - tmux
@@ -113,7 +130,7 @@ set -g @plugin 'cengebretson/tmux-attention'
 ```
 
 By default all four states can clear on view. Set `@tmux_attention_clear_states`
-to a space-separated list to choose which ones expire. At the end of the delay,
+to a space-separated list to choose which ones expire. Returning to a pane starts a fresh delay. At the end of the delay,
 the same marker must still be present and an attached client must still have
 that pane active. This also works when the client is viewing a grouped session.
 

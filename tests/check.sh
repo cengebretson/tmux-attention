@@ -182,7 +182,7 @@ marker_cli="$ROOT_DIR/scripts/tmux-attention"
 expire="$ROOT_DIR/scripts/clear-after-delay"
 "$marker_cli" blocked --target "$pane"
 id="$(tmux_test show-option -pqv -t "$pane" @agent_pane_attention_id)"
-"$expire" "$pane" "$id"
+"$expire" "$pane" "$id" "$(tmux_test show-option -pqv -t "$pane" @agent_pane_view_id)"
 assert_eq blocked "$(tmux_test show-option -pqv -t "$pane" @agent_pane_attention)" "blocked persists while viewed"
 "$marker_cli" review --target "$pane"
 old="$(tmux_test show-option -pqv -t "$pane" @agent_pane_attention_id)"
@@ -192,9 +192,19 @@ id="$(tmux_test show-option -pqv -t "$pane" @agent_pane_attention_id)"
 "$expire" "$pane" "$old"
 assert_eq review "$(tmux_test show-option -pqv -t "$pane" @agent_pane_attention)" "replacement survives stale timer"
 assert_contains "ignored timer $old; kept" "$("$marker_cli" why --target "$pane")" "history explains stale timer"
+view="$(tmux_test show-option -pqv -t "$pane" @agent_pane_view_id)"
 tmux_test select-window -t "$mirror:1"
-"$expire" "$pane" "$id"
+"$expire" "$pane" "$id" "$view"
 assert_eq review "$(tmux_test show-option -pqv -t "$pane" @agent_pane_attention)" "a quick visit leaves the marker intact"
+tmux_test select-window -t "$mirror:0"
+"$expire" "$pane"
+first_view="$(tmux_test show-option -pqv -t "$pane" @agent_pane_view_id)"
+[ -n "$first_view" ] || fail "missing view ID"
+tmux_test select-window -t "$mirror:1"
+tmux_test select-window -t "$mirror:0"
+"$expire" "$pane"
+"$expire" "$pane" "$id" "$first_view"
+assert_eq review "$(tmux_test show-option -pqv -t "$pane" @agent_pane_attention)" "a previous visit cannot clear a returning pane"
 tmux_test set-option -g @tmux_attention_clear_delay 1
 tmux_test select-window -t "$mirror:0"
 "$expire" "$pane"
@@ -955,6 +965,13 @@ assert_eq "" "$(tmux_test show-options -pqv -t "$owner_pane" @agent_pane_context
 assert_eq "blocked" "$(tmux_test show-options -pqv -t "$owner_pane" @agent_pane_attention)" "matching owner may write"
 assert_eq "1" "$(tmux_test show-options -pqv -t "$owner_pane" @agent_pane_attention_verified)" "a matching write is recorded verified"
 
+"$marker_cli" turn-start --target "$owner_pane" --owner agent-1 --project test
+assert_eq "" "$(tmux_test show-option -pqv -t "$owner_pane" @agent_pane_attention_verified)" "turn start resets verification"
+"$marker_cli" turn-done --target "$owner_pane" --owner agent-1
+assert_eq 1 "$(tmux_test show-option -pqv -t "$owner_pane" @agent_pane_attention_verified)" "owned completion is verified"
+"$marker_cli" turn-done --target "$owner_pane"
+assert_eq "" "$(tmux_test show-option -pqv -t "$owner_pane" @agent_pane_attention_verified)" "anonymous completion loses verification"
+"$marker_cli" blocked --target "$owner_pane" --owner agent-1
 mismatch_rc=0
 mismatch_err="$("$ROOT_DIR/scripts/tmux-attention" "done" --target "$owner_pane" --owner agent-2 2>&1)" || mismatch_rc=$?
 assert_eq "1" "$mismatch_rc" "a mismatched owner is refused"
@@ -988,6 +1005,25 @@ history="$("$marker_cli" why --target "$owner_pane")"
 assert_not_contains "request-1" "$history" "history evicts older entries"
 assert_contains "reason=request-9" "$(printf '%s\n' "$history" | sed -n '/ id=/{p;q;}')" "newest marker appears first"
 assert_eq "8" "$(printf '%s\n' "$history" | awk '/ id=/ {n++} END {print n}')" "history is capped at eight entries"
+
+id="$(tmux_test show-option -pqv -t "$owner_pane" @agent_pane_attention_id)"
+"$marker_cli" snooze --target "$owner_pane" --marker-id "$id" --minutes 5
+deadline="$(tmux_test show-option -pqv -t "$owner_pane" @agent_pane_snooze_until)"
+assert_contains "\"marker_id\":\"$id\"" "$("$marker_cli" get --target "$owner_pane" --format json)" "get exposes selected generation"
+[ "$deadline" -gt "$(date +%s)" ] || fail "missing snooze deadline"
+assert_eq "" "$(tmux_test show-window-option -t "$owner_pane" -v @agent_attention)" "snoozed marker is hidden"
+"$marker_cli" wake --target "$owner_pane" --marker-id "$id" --until "$deadline"
+assert_eq input "$(tmux_test show-window-option -t "$owner_pane" -v @agent_attention)" "wake restores pending marker"
+"$marker_cli" snooze --target "$owner_pane" --marker-id "$id" --minutes 15
+"$marker_cli" review --target "$owner_pane" --reason replacement
+"$marker_cli" ack --target "$owner_pane" --marker-id "$id"
+assert_eq review "$(tmux_test show-window-option -t "$owner_pane" -v @agent_attention)" "replacement breaks snooze and survives stale ack"
+id="$(tmux_test show-option -pqv -t "$owner_pane" @agent_pane_attention_id)"
+"$marker_cli" ack --target "$owner_pane" --marker-id "$id"
+assert_eq "" "$("$marker_cli" get --target "$owner_pane")" "ack clears selected marker"
+assert_contains replacement "$(tmux_test show-option -pqv -t "$owner_pane" @agent_last_clear)" "receipt records the cleared reason"
+"$marker_cli" disown --target "$owner_pane"
+assert_eq "" "$(tmux_test show-option -pqv -t "$owner_pane" @agent_last_clear)" "recent clears do not cross owners"
 
 claim_rc=0
 "$ROOT_DIR/scripts/tmux-attention" claim --target "$owner_pane" >/dev/null 2>&1 || claim_rc=$?

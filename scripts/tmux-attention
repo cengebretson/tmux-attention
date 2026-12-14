@@ -30,6 +30,8 @@ Usage: tmux-attention [input|blocked|review|done|clear] [--target <tmux-target>]
        tmux-attention event <event> [--target <tmux-target>]
                       [--source <source>] [--reason <reason>]
        tmux-attention get [--target <tmux-target>] [--format text|json]
+       tmux-attention ack --marker-id <id> [--target <pane>]
+       tmux-attention snooze --minutes <5|15|30|60> --marker-id <id> [--target <pane>]
        tmux-attention why [--target <tmux-target>]
        tmux-attention list [--session <session>] [--format text|json]
        tmux-attention turn-start [--project <project>] [--slug <slug>]
@@ -566,7 +568,8 @@ recompute_window_summary() {
 		return 1
 	}
 	tab="$(printf '\t')"
-	pane_rows="$(tmux list-panes -t "$window_id" -F "#{pane_id}${tab}#{@agent_pane_attention}${tab}#{@agent_pane_attention_source}${tab}#{@agent_pane_attention_reason}${tab}#{@agent_pane_attention_updated_at}${tab}#{@agent_pane_context_active}${tab}#{@agent_pane_context_project}${tab}#{@agent_pane_context_updated_at}${tab}#{@agent_pane_activity}${tab}#{@agent_pane_context_specific}${tab}#{@agent_pane_context_tab_project}${tab}#{@agent_pane_summary}" 2>/dev/null)" || return 1
+	pane_rows="$(tmux set-window-option -q -t "$window_id" @agent_summary_revision "$$" \; \
+		list-panes -t "$window_id" -F "#{pane_id}${tab}#{?@agent_pane_snooze_until,,#{@agent_pane_attention}}${tab}#{@agent_pane_attention_source}${tab}#{@agent_pane_attention_reason}${tab}#{@agent_pane_attention_updated_at}${tab}#{@agent_pane_context_active}${tab}#{@agent_pane_context_project}${tab}#{@agent_pane_context_updated_at}${tab}#{@agent_pane_activity}${tab}#{@agent_pane_context_specific}${tab}#{@agent_pane_context_tab_project}${tab}#{@agent_pane_summary}" 2>/dev/null)" || return 1
 
 	attention_row="$(
 		printf '%s\n' "$pane_rows" |
@@ -674,6 +677,13 @@ recompute_window_summary() {
 	fi
 	context_pr=""
 	[ -n "$idle_path" ] && context_pr="$(pr_status_for "$idle_path" "$window_id")"
+
+	# A prompt hook may still be reading Git when an inbox action or project
+	# override publishes a newer snapshot. Discard superseded background work.
+	if [ "$state" = refresh ] && [ "${TMUX_ATTENTION_BACKGROUND:-}" = 1 ]; then
+		revision="$(tmux show-options -wqv -t "$window_id" @agent_summary_revision)" || return 1
+		[ "$revision" = "$$" ] || return 0
+	fi
 
 	# These window options are a derived compatibility/status summary. Pane
 	# options above remain authoritative when more than one agent shares a window.
@@ -1020,6 +1030,7 @@ set_turn_start() {
 		set-option -pq -t "$target" @agent_pane_attention_reason '' \; \
 		set-option -pq -t "$target" @agent_pane_attention_id '' \; \
 		set-option -pq -t "$target" @agent_pane_attention_updated_at '' \; \
+		set-option -pq -t "$target" @agent_pane_attention_verified '' \; \
 		set-option -pq -t "$target" @agent_pane_context_active '1' \; \
 		set-option -pq -t "$target" @agent_pane_context_project "$project" \; \
 		set-option -pq -t "$target" @agent_pane_context_tab_project "$context_tab_project" \; \
@@ -1123,6 +1134,7 @@ set_turn_done() {
 		set-option -pq -t "$target" @agent_pane_attention_reason "$reason" \; \
 		set-option -pq -t "$target" @agent_pane_attention_id "$marker_id" \; \
 		set-option -pq -t "$target" @agent_pane_attention_updated_at "$updated_at" \; \
+		set-option -pq -t "$target" @agent_pane_attention_verified "$write_verified" \; \
 		set-option -pq -t "$target" @agent_pane_context_active '' \; \
 		set-option -pq -t "$target" @agent_pane_context_project '' \; \
 		set-option -pq -t "$target" @agent_pane_context_tab_project '' \; \
@@ -1171,6 +1183,10 @@ print_get() {
 			json_value "$window_id"
 			printf ',"state":'
 			json_value "$state_value"
+			printf ',"marker_id":'
+			json_value "$(get_pane_option @agent_pane_attention_id)"
+			printf ',"snooze_until":'
+			json_value "$(get_pane_option @agent_pane_snooze_until)"
 			printf ',"source":'
 			json_value "$source_value"
 			printf ',"reason":'
@@ -1252,6 +1268,45 @@ print_list() {
 	esac
 }
 
+# Inbox operations compare the selected generation inside tmux's command
+# queue. A replacement must survive even if it arrives during the picker.
+inbox_action() {
+	case "$selected_id" in ''|*[!0-9a-f]*) return 2 ;; esac
+	guard="#{&&:#{@agent_pane_attention},#{==:#{@agent_pane_attention_id},$selected_id}}"
+	case "$state" in
+		ack)
+			commands="$(history_commands "$target" 'ack cleared')"
+			for field in attention attention_id attention_source attention_reason attention_updated_at attention_verified; do
+				commands="$commands ; set-option -pq -t $target @agent_pane_$field ''"
+			done
+			;;
+		snooze)
+			case "$minutes" in 5|15|30|60) ;; *) return 2 ;; esac
+			delay=$((minutes * 60))
+			until_time=$(($(date +%s) + delay))
+			commands="$(history_commands "$target" "snoozed $minutes minutes")"
+			commands="$commands ; set-option -pq -t $target @agent_pane_snooze_until $until_time"
+			commands="$commands ; set-option -pq -t $target @agent_pane_view_id paused"
+			;;
+		wake)
+			case "$until_time" in ''|*[!0-9]*) return 2 ;; esac
+			guard="#{&&:$guard,#{==:#{@agent_pane_snooze_until},$until_time}}"
+			commands="$(history_commands "$target" resumed)"
+			;;
+	esac
+	if [ "$state" = snooze ]; then
+		cli="$(printf '%s' "$TMUX_ATTENTION_DIR/tmux-attention" | sed "s/'/'\\\\''/g")"
+		tmux if-shell -F -t "$target" "$guard" "$commands" \; \
+			run-shell -b "sleep $delay; '$cli' wake --target '$target' --marker-id '$selected_id' --until '$until_time'" || return 1
+	else
+		tmux if-shell -F -t "$target" "$guard" "$commands" || return 1
+	fi
+	recompute_window_summary
+}
+
+selected_id=""
+minutes=""
+until_time=""
 state="input"
 state_set="false"
 target=""
@@ -1292,6 +1347,15 @@ while [ "$#" -gt 0 ]; do
 				exit 2
 			fi
 			shift
+			;;
+		--marker-id|--minutes|--until)
+			[ "$#" -ge 2 ] || exit 2
+			case "$1" in
+				--marker-id) selected_id="$2" ;;
+				--minutes) minutes="$2" ;;
+				--until) until_time="$2" ;;
+			esac
+			shift 2
 			;;
 		--owner)
 			if [ "$#" -lt 2 ]; then
@@ -1561,7 +1625,7 @@ case "$state" in
 				;;
 		esac
 		;;
-	why|get|list|turn-start|turn-active|turn-stop|turn-done|refresh|claim|disown|command-start|pr-fetch)
+	ack|snooze|wake|why|get|list|turn-start|turn-active|turn-stop|turn-done|refresh|claim|disown|command-start|pr-fetch)
 		;;
 	summary)
 		case "$summary_action" in
@@ -1627,7 +1691,9 @@ esac
 case "$state" in
 	why)
 		require_target || exit 1
-		rows='Pane #{pane_id}   #{?@agent_pane_attention,#{@agent_pane_attention},clear}
+		rows='#{@tmux_attention_icon_input}	#{@tmux_attention_icon_blocked}	#{@tmux_attention_icon_review}	#{@tmux_attention_icon_done}
+Pane #{pane_id}   #{?@agent_pane_attention,#{@agent_pane_attention},clear}#{?@agent_pane_snooze_until, (snoozed),}
+#{@agent_pane_summary}
 Window #{window_id}   #{?@agent_attention,#{@agent_attention} #{@agent_attention_pane},clear}
 Priority: input > blocked > review > done (newest wins a tie)
 
@@ -1640,7 +1706,28 @@ Recent attention, newest first'
 		done
 		output="$(tmux display-message -p -t "$target" "$rows")" || exit 1
 		[ -n "$output" ] || { report_invalid_target; exit 1; }
-		printf '%s\n' "$output" | awk 'NF {gsub(/[[:cntrl:]]/, "?"); print}'
+		printf '%s\n' "$output" | awk -F '\t' '
+			NR == 1 {
+				icon["input"]=$1
+				icon["blocked"]=$2
+				icon["review"]=$3
+				icon["done"]=$4
+				next
+			}
+			NF {
+				gsub(/[[:cntrl:]]/, "?")
+				if (match($0, /  (input|blocked|review|done)  source=/)) {
+					split(substr($0,RSTART,RLENGTH), fields, " ")
+					state=fields[1]
+					if (ENVIRON["FZF_PREVIEW_COLUMNS"]) {
+						sub(/^[0-9-]+ /, "")
+						sub(/  source=[^ ]+  reason=/, "  ")
+						sub(/  id=[0-9a-f]*$/, "")
+					}
+					if (icon[state] != "") printf "%s ",icon[state]
+				}
+				print
+			}'
 		exit 0
 		;;
 	get)
@@ -1708,7 +1795,7 @@ if [ -z "$target" ]; then
 fi
 
 case "$state" in
-	input|blocked|review|done|clear|none|off|turn-start|turn-done|claim|disown)
+	ack|snooze|wake|input|blocked|review|done|clear|none|off|turn-start|turn-done|claim|disown)
 		pane="$(tmux display-message -p -t "$target" '#{pane_id}')" || { report_invalid_target; exit 1; }
 		case "$pane" in %*[!0-9]*|%|'') report_invalid_target; exit 1 ;; %*) ;; *) report_invalid_target; exit 1 ;; esac
 		target="$pane"
@@ -1716,6 +1803,10 @@ case "$state" in
 esac
 
 case "$state" in
+	ack|snooze|wake)
+		inbox_action
+		exit $?
+		;;
 	claim)
 		claim_pane
 		exit $?

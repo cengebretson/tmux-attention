@@ -215,14 +215,14 @@ done
 # exactly when the label needs to be right. Deliberately NOT cached on the pane path: a
 # `git checkout` changes the branch without changing the directory, which is the common case
 # this feature exists for. Two git calls per event, backgrounded, at human pace.
-refresh_context="run-shell -b \"\\\"$CURRENT_DIR/scripts/tmux-attention\\\" refresh --target \\\"#{window_id}\\\" >/dev/null 2>&1 || true\""
+refresh_context="run-shell -b \"TMUX_ATTENTION_BACKGROUND=1 \\\"$CURRENT_DIR/scripts/tmux-attention\\\" refresh --target \\\"#{window_id}\\\" >/dev/null 2>&1 || true\""
 for hook in after-select-window client-attached client-session-changed pane-focus-in; do
 	queue_tmux set-hook -g "${hook}[91]" "$refresh_context"
 done
 
 # A pane normally sends turn-stop before it exits. Recompute after an explicit
 # kill as well so a vanished pane cannot leave a stale window summary behind.
-queue_tmux set-hook -g "after-kill-pane[90]" "run-shell -b \"\\\"$CURRENT_DIR/scripts/tmux-attention\\\" refresh --target \\\"#{window_id}\\\" >/dev/null 2>&1 || true\""
+queue_tmux set-hook -g "after-kill-pane[90]" "run-shell -b \"TMUX_ATTENTION_BACKGROUND=1 \\\"$CURRENT_DIR/scripts/tmux-attention\\\" refresh --target \\\"#{window_id}\\\" >/dev/null 2>&1 || true\""
 
 # Long shell commands (tmux 3.8 OSC 133 events). The format gate keeps the hook
 # free for short commands and agent-owned panes, so run-shell only spawns when a
@@ -241,7 +241,7 @@ if [ "$supports_38" = 1 ]; then
 	queue_tmux set-hook -g "pane-command-started[90]" "set-option -pq -t '#{pane_id}' @agent_pane_command '' ; if -F '$command_gate' '$command_run'"
 
 	prompt_gate="#{==:#{@tmux_attention_refresh_on_prompt},on}"
-	prompt_run="run-shell -b \"\\\"$CURRENT_DIR/scripts/tmux-attention\\\" refresh --target \\\"#{window_id}\\\" >/dev/null 2>&1 || true\""
+	prompt_run="run-shell -b \"TMUX_ATTENTION_BACKGROUND=1 \\\"$CURRENT_DIR/scripts/tmux-attention\\\" refresh --target \\\"#{window_id}\\\" >/dev/null 2>&1 || true\""
 	queue_tmux set-hook -g "pane-shell-prompt[90]" "if -F '$prompt_gate' '$prompt_run'"
 fi
 

@@ -18,10 +18,10 @@ $pane
 esac
 enabled="#{==:#{@tmux_attention_clear_on_view},on}"
 eligible="#{m:* #{@agent_pane_attention} *, #{@tmux_attention_clear_states} }"
-ready="#{&&:$enabled,$eligible}"
+ready="#{&&:#{==:#{@agent_pane_snooze_until},},#{&&:$enabled,$eligible}}"
 script_dir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 
-if [ "$#" -eq 2 ]; then
+if [ "$#" -ge 2 ]; then
 	id="$2"
 	case "$id" in ''|*[!0-9a-f]*) exit 0 ;; esac
 	# Compare and clear inside the tmux command queue. A separate read followed
@@ -29,6 +29,10 @@ if [ "$#" -eq 2 ]; then
 	condition="#{&&:$ready,#{==:#{@agent_pane_attention_id},$id}}"
 	# shellcheck source=scripts/history.sh
 	. "$script_dir/history.sh"
+	# Re-entering a pane starts a fresh delay even for the same marker.
+	view="$3"
+	case "$view" in *[!0-9a-f]*) exit 0 ;; esac
+	condition="#{&&:$condition,#{==:#{@agent_pane_view_id},$view}}"
 	clear="$(history_commands "$pane" 'view timer cleared')"
 	for field in attention attention_id attention_source attention_reason attention_updated_at attention_verified; do
 		clear="${clear:+$clear ; }set-option -pq -t $pane @agent_pane_$field ''"
@@ -58,4 +62,8 @@ case "$id" in ''|*[!0-9a-f]*) exit 0 ;; esac
 delay="$(tmux show-option -gqv @tmux_attention_clear_delay)" || exit 0
 case "$delay" in ''|*[!0-9]*) delay=4 ;; esac
 script="$(printf '%s' "$script_dir/clear-after-delay" | sed "s/'/'\\\\''/g")"
-tmux run-shell -b "sleep $delay; '$script' '$pane' '$id'" 2>/dev/null || true
+view="$(LC_ALL=C od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+[ -n "$view" ] || exit 0
+tmux if-shell -F -t "$pane" "#{==:#{@agent_pane_attention_id},$id}" \
+	"set-option -pq -t $pane @agent_pane_view_id $view" \
+	\; run-shell -b "sleep $delay; '$script' '$pane' '$id' '$view'" 2>/dev/null || true
