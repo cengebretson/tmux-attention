@@ -186,6 +186,14 @@ set_default_option "@tmux_attention_context_details" "#{?#{||:#{!=:#{@agent_pane
 set_default_option "@tmux_attention_tab_context" "#{?#{==:#{@agent_context_active},1},#{?#{!=:#{@agent_context_tab_project},},#{@agent_context_tab_project},#{@agent_context_project}},#{?#{!=:#{@agent_context_idle_tab_project},},#{@agent_context_idle_tab_project},#{?#{!=:#{@agent_context_idle_project},},#{@agent_context_idle_project},#{window_name}}}}"
 set_default_option "@tmux_attention_tab_specific" "#{?#{==:#{@agent_context_active},1},#{@agent_context_specific},#{@agent_context_idle_specific}}"
 set_default_option "@tmux_attention_tab_mode" "preserve"
+
+# Count actionable requests only. A solitary icon already conveys one request.
+set_default_option "@tmux_attention_tab_count" '#{?#{e|>:#{@agent_attention_count},1},×#{@agent_attention_count},}'
+
+# Opt in by referencing this flag in a window format. P: evaluates in each
+# pane of that window, including inactive splits. Keep the label and icon free
+# for the theme and normalize multiple matching panes to a single flag.
+set_default_option "@tmux_attention_tab_pinned" '#{?#{P:#{?#{==:#{@orbit_favorite},1},1,}},1,}'
 set_default_option "@tmux_attention_tab_separator" " · "
 #
 # Automatic names always become context. Deliberate names use one of three modes:
@@ -220,9 +228,11 @@ for hook in after-select-window client-attached client-session-changed pane-focu
 	queue_tmux set-hook -g "${hook}[91]" "$refresh_context"
 done
 
-# A pane normally sends turn-stop before it exits. Recompute after an explicit
-# kill as well so a vanished pane cannot leave a stale window summary behind.
-queue_tmux set-hook -g "after-kill-pane[90]" "run-shell -b \"TMUX_ATTENTION_BACKGROUND=1 \\\"$CURRENT_DIR/scripts/tmux-attention\\\" refresh --target \\\"#{window_id}\\\" >/dev/null 2>&1 || true\""
+# Layout events run in the affected window, even when a background split
+# exits normally. Compare pane IDs to avoid a Git refresh on every resize.
+queue_tmux set-hook -gu 'after-kill-pane[90]'
+layout_gate='#{!=:#{@agent_summary_panes},#{P:#{pane_id}}}'
+queue_tmux set-hook -g 'window-layout-changed[90]' "if -F '$layout_gate' '$refresh_context'"
 
 # Long shell commands (tmux 3.8 OSC 133 events). The format gate keeps the hook
 # free for short commands and agent-owned panes, so run-shell only spawns when a

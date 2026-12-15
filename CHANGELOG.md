@@ -8,10 +8,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Show the pane location and agent in history and group consecutive matching requests in compact previews.
+- Expose a count of actionable requests across window splits.
+- Expose an optional window flag for pinned Orbit panes, including inactive splits.
 - Support marker-specific acknowledgement, timed snoozing, recent clears and configured icons in history.
 
 ### Fixed
 
+- Refresh the affected window after a pane exits or moves, including in background windows.
 - Reset the clear delay when returning to a pane and track ownership verification on each turn transition.
 
 ## [0.19.0] - 2026-12-11

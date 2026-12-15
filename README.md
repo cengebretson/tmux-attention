@@ -13,6 +13,11 @@ writes, clears, and stale view timers that kept a replacement marker. Each row
 shows local time, state, source, reason, and marker ID. History lives in tmux
 memory and resets when the pane is claimed, disowned, or closed.
 
+The heading identifies the session, window, pane index and agent or command.
+Consecutive requests with the same state, source and reason get a repeat
+count. Compact fzf previews show one row per run. Full `why` output keeps
+every retained marker ID.
+
 ### Inbox actions
 
 The tmux-fzf-jump inbox uses the marker ID captured when it listed a pane.
@@ -207,6 +212,23 @@ For a single leading tab glyph, `#{E:@tmux_attention_tab_icon}` renders the
 highest-priority state: an attention icon first, then the working icon while an
 agent turn is active, otherwise nothing. This lets a custom format fall back to
 its normal window number only when the plugin has no state to show.
+
+For windows with multiple requests, place `#{E:@tmux_attention_tab_count}`
+after the icon to show a count such as ×2. The count includes input, blocked
+and review markers, excluding snoozed requests and completions. The numeric
+window option is `@agent_attention_count`. Pane membership changes trigger
+a summary refresh for the affected window even when it is in the background.
+
+To mark windows with pinned Orbit panes, append the following to both
+window text formats (normal and current). This is optional.
+
+```tmux
+#{?#{E:@tmux_attention_tab_pinned}, ★,}
+```
+
+The flag returns `1` if any pane in the window has `@orbit_favorite` set to
+`1`, otherwise it returns an empty string. The check runs when tmux draws
+the tab. It needs no Orbit process and leaves icons and window names alone.
 
 Print the Catppuccin snippet:
 

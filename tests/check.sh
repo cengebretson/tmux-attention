@@ -76,6 +76,20 @@ tmux_test() {
 	"$REAL_TMUX" -S "$SOCKET_PATH" "$@"
 }
 
+# wait_for_window_option polls a window option until it equals the expected
+# value or about five seconds pass, then prints what it last saw.
+wait_for_window_option() {
+	_tries=0
+	_seen=""
+	while [ "$_tries" -lt 50 ]; do
+		_seen="$(tmux_test show-options -wqv -t "$1" "$2")"
+		[ "$_seen" = "$3" ] && break
+		_tries=$((_tries + 1))
+		sleep 0.1
+	done
+	printf '%s' "$_seen"
+}
+
 cat >"$TMP_BIN/tmux" <<EOF
 #!/bin/sh
 exec "$REAL_TMUX" -S "$SOCKET_PATH" "\$@"
@@ -126,7 +140,7 @@ assert_contains "client-attached[90]" "$(tmux_test show-hook -g client-attached)
 # switch-client (e.g. tmux-fzf-jump) fires neither of the above; these cover it.
 assert_contains "client-session-changed[90]" "$(tmux_test show-hook -g client-session-changed)" "client-session-changed hook is installed at stable index"
 assert_contains "pane-focus-in[90]" "$(tmux_test show-hook -g pane-focus-in)" "pane-focus-in hook is installed at stable index"
-assert_contains "after-kill-pane[90]" "$(tmux_test show-hook -g after-kill-pane)" "after-kill-pane refresh hook is installed at stable index"
+assert_contains "window-layout-changed[90]" "$(tmux_test show-hook -g window-layout-changed)" "layout refresh hook is installed at stable index"
 
 # clear-after-delay no-ops on a pane with no marker (so frequent focus hooks
 # don't spawn a sleep). With a marker set, it schedules the clear.
@@ -139,6 +153,23 @@ assert_eq "0" "$nomark_rc" "clear-after-delay exits cleanly when no marker is se
 pane="$(tmux_test display-message -p '#{pane_id}')"
 target_pane="$(tmux_test new-window -d -P -F '#{pane_id}' -n target)"
 other_pane="$(tmux_test split-window -d -t "$target_pane" -P -F '#{pane_id}')"
+
+# Use the actual window-status expansion path, including multiple windows.
+pin_flag() {
+	tmux_test display-message -p -t "$1" '#{E:@tmux_attention_tab_pinned}'
+}
+assert_eq "" "$(pin_flag "$target_pane")" "pin is absent without Orbit"
+tmux_test set-option -pt "$other_pane" @orbit_favorite 1
+assert_eq "1" "$(pin_flag "$target_pane")" "pin includes an inactive split"
+assert_eq "" "$(pin_flag "$pane")" "pins are scoped to their window"
+tmux_test set-option -pt "$target_pane" @orbit_favorite 1
+assert_eq "1" "$(pin_flag "$target_pane")" "two pinned panes produce one flag"
+tmux_test set-option -pt "$other_pane" @orbit_favorite 0
+assert_eq "1" "$(pin_flag "$other_pane")" "one remaining pin keeps the flag"
+tmux_test set-option -pt "$target_pane" @orbit_favorite 0
+assert_eq "" "$(pin_flag "$target_pane")" "unpin removes the window flag"
+tmux_test set-option -put "$other_pane" @orbit_favorite
+tmux_test set-option -put "$target_pane" @orbit_favorite
 
 tmux_test set-option -gq @tmux_attention_clear_delay "1"
 tmux_test set-option -p -t "$pane" @agent_pane_attention input
@@ -179,6 +210,39 @@ done
 tmux_test set-option -g @tmux_attention_clear_states 'review done'
 tmux_test set-option -g @tmux_attention_clear_delay 60
 marker_cli="$ROOT_DIR/scripts/tmux-attention"
+
+# The foreground window must not determine which summary is repaired.
+survivor="$(tmux_test new-window -dP -F '#{pane_id}' -n lifecycle 'sleep 180')"
+leaving="$(tmux_test split-window -dP -F '#{pane_id}' -t "$survivor" sh -c 'read -r line')"
+"$marker_cli" review --target "$survivor" --reason inspect
+"$marker_cli" input --target "$leaving" --reason approve
+"$marker_cli" input --target "$leaving" --reason approve
+tmux_test set-option -pt "$leaving" @agent_pane_owner codex-private-test
+why="$(FZF_PREVIEW_COLUMNS=70 "$marker_cli" why --target "$leaving")"
+assert_contains "lifecycle / " "$why" "history identifies the split"
+assert_contains "Codex" "$why" "history identifies the agent"
+assert_not_contains "private-test" "$why" "history does not expose the owner"
+assert_contains "approve  ×2" "$why" "preview groups repeated requests"
+assert_eq "1" "$(printf '%s\n' "$why" | grep -c approve)" "preview shows one row per run"
+assert_eq "2" "$("$marker_cli" why --target "$leaving" | grep -c 'reason=approve')" "full history keeps both generations"
+tmux_test send-keys -t "$leaving" Enter
+assert_eq "review" "$(wait_for_window_option "$survivor" @agent_attention review)" "normal exit restores the surviving request"
+assert_eq "1" "$(tmux_test show-option -wqv -t "$survivor" @agent_attention_count)" "normal exit updates the count"
+leaving="$(tmux_test split-window -dP -F '#{pane_id}' -t "$survivor" 'sleep 180')"
+"$marker_cli" "done" --target "$leaving"
+assert_eq "1" "$(tmux_test show-option -wqv -t "$survivor" @agent_attention_count)" "done does not inflate the count"
+"$marker_cli" blocked --target "$leaving"
+tmux_test kill-pane -t "$leaving"
+assert_eq "review" "$(wait_for_window_option "$survivor" @agent_attention review)" "background kill restores the surviving request"
+destination="$(tmux_test new-window -dP -F '#{pane_id}' -n destination 'sleep 180')"
+leaving="$(tmux_test split-window -dP -F '#{pane_id}' -t "$survivor" 'sleep 180')"
+"$marker_cli" input --target "$leaving"
+tmux_test move-pane -d -s "$leaving" -t "$destination"
+assert_eq "review" "$(wait_for_window_option "$survivor" @agent_attention review)" "moving a request repairs the old window"
+assert_eq "input" "$(wait_for_window_option "$destination" @agent_attention input)" "moving a request updates the new window"
+tmux_test kill-window -t "$destination"
+tmux_test kill-window -t "$survivor"
+
 expire="$ROOT_DIR/scripts/clear-after-delay"
 "$marker_cli" blocked --target "$pane"
 id="$(tmux_test show-option -pqv -t "$pane" @agent_pane_attention_id)"
@@ -255,7 +319,9 @@ assert_eq "input" "$(tmux_test show-window-option -t "$target_pane" -v @agent_at
 assert_eq "approval_required" "$(tmux_test show-window-option -t "$target_pane" -v @agent_attention_reason)" "window summary carries winning pane reason"
 assert_contains "input $target_pane" "$("$marker_cli" why --target "$other_pane")" "history identifies the winning sibling pane"
 
+assert_eq "×2" "$(tmux_test display-message -p -t "$target_pane" '#{E:@tmux_attention_tab_count}')" "count includes both requests"
 "$ROOT_DIR/scripts/tmux-attention" clear --target "$target_pane"
+assert_eq "" "$(tmux_test display-message -p -t "$target_pane" '#{E:@tmux_attention_tab_count}')" "single request needs no count"
 assert_eq "review" "$(tmux_test show-window-option -t "$target_pane" -v @agent_attention)" "clearing one pane reveals the next-highest window state"
 
 "$ROOT_DIR/scripts/tmux-attention" turn-stop --target "$target_pane"
@@ -1009,6 +1075,7 @@ assert_eq "8" "$(printf '%s\n' "$history" | awk '/ id=/ {n++} END {print n}')" "
 id="$(tmux_test show-option -pqv -t "$owner_pane" @agent_pane_attention_id)"
 "$marker_cli" snooze --target "$owner_pane" --marker-id "$id" --minutes 5
 deadline="$(tmux_test show-option -pqv -t "$owner_pane" @agent_pane_snooze_until)"
+assert_eq "0" "$(tmux_test show-option -wqv -t "$owner_pane" @agent_attention_count)" "snoozed requests are excluded from the window count"
 assert_contains "\"marker_id\":\"$id\"" "$("$marker_cli" get --target "$owner_pane" --format json)" "get exposes selected generation"
 [ "$deadline" -gt "$(date +%s)" ] || fail "missing snooze deadline"
 assert_eq "" "$(tmux_test show-window-option -t "$owner_pane" -v @agent_attention)" "snoozed marker is hidden"
@@ -1249,20 +1316,6 @@ chmod +x "$TMP_BIN/gh"
 pr_pane="$(tmux_test new-window -d -P -F '#{pane_id}' -c "$PR_TMP" -t tmux-attention-test)"
 tmux_test set-option -gq @tmux_attention_pr_status on
 export XDG_CACHE_HOME="$PR_TMP/cache"
-
-# wait_for_window_option polls a window option until it equals the expected
-# value or about five seconds pass, then prints what it last saw.
-wait_for_window_option() {
-	_tries=0
-	_seen=""
-	while [ "$_tries" -lt 50 ]; do
-		_seen="$(tmux_test show-options -wqv -t "$1" "$2")"
-		[ "$_seen" = "$3" ] && break
-		_tries=$((_tries + 1))
-		sleep 0.1
-	done
-	printf '%s' "$_seen"
-}
 
 "$ROOT_DIR/scripts/tmux-attention" refresh --target "$pr_pane"
 assert_eq "#42 ✓ approved" "$(wait_for_window_option "$pr_pane" @agent_context_pr "#42 ✓ approved")" \

@@ -582,7 +582,9 @@ recompute_window_summary() {
 					return 0
 				}
 				{
+					pane_ids = pane_ids $1
 					state_rank = rank($2)
+					if (state_rank > 1) requests++
 					if (state_rank > best_rank || (state_rank == best_rank && state_rank > 0 && ($5 + 0) > best_time)) {
 						best_rank = state_rank
 						best_time = $5 + 0
@@ -594,22 +596,21 @@ recompute_window_summary() {
 					}
 				}
 				END {
-					if (best_rank > 0) printf "%s\n%s\n%s\n%s\n%s\n", best_state, best_source, best_reason, best_updated_at, best_pane
+					printf "%s\n%s\n%s\n%s\n%s\n%d\n%s\n", best_state, best_source, best_reason, best_updated_at, best_pane, requests, pane_ids
 				}
 			'
 	)"
-	attention_pane=""
-	attention_state=""
-	attention_source=""
-	attention_reason=""
-	attention_updated_at=""
-	if [ -n "$attention_row" ]; then
-		attention_pane="$(printf '%s\n' "$attention_row" | sed -n '5p')"
-		attention_state="$(printf '%s\n' "$attention_row" | sed -n '1p')"
-		attention_source="$(printf '%s\n' "$attention_row" | sed -n '2p')"
-		attention_reason="$(printf '%s\n' "$attention_row" | sed -n '3p')"
-		attention_updated_at="$(printf '%s\n' "$attention_row" | sed -n '4p')"
-	fi
+	{
+		IFS= read -r attention_state
+		IFS= read -r attention_source
+		IFS= read -r attention_reason
+		IFS= read -r attention_updated_at
+		IFS= read -r attention_pane
+		IFS= read -r attention_count
+		IFS= read -r summary_panes
+	} <<EOF
+$attention_row
+EOF
 
 	context_row="$(
 		printf '%s\n' "$pane_rows" |
@@ -688,6 +689,8 @@ recompute_window_summary() {
 	# These window options are a derived compatibility/status summary. Pane
 	# options above remain authoritative when more than one agent shares a window.
 	tmux set-window-option -q -t "$window_id" @agent_attention "$attention_state" \; \
+		set-window-option -q -t "$window_id" @agent_summary_panes "$summary_panes" \; \
+		set-window-option -q -t "$window_id" @agent_attention_count "$attention_count" \; \
 		set-window-option -q -t "$window_id" @agent_attention_pane "$attention_pane" \; \
 		set-window-option -q -t "$window_id" @agent_attention_source "$attention_source" \; \
 		set-window-option -q -t "$window_id" @agent_attention_reason "$attention_reason" \; \
@@ -1692,9 +1695,9 @@ case "$state" in
 	why)
 		require_target || exit 1
 		rows='#{@tmux_attention_icon_input}	#{@tmux_attention_icon_blocked}	#{@tmux_attention_icon_review}	#{@tmux_attention_icon_done}
-Pane #{pane_id}   #{?@agent_pane_attention,#{@agent_pane_attention},clear}#{?@agent_pane_snooze_until, (snoozed),}
+Pane #{pane_id}   #{session_name} / #{window_name} / #{pane_index}   #{?#{m:codex-*,#{@agent_pane_owner}},Codex,#{?#{m:claude-*,#{@agent_pane_owner}},Claude,#{pane_current_command}}}   #{?@agent_pane_attention,#{@agent_pane_attention},clear}#{?@agent_pane_snooze_until, (snoozed),}
 #{@agent_pane_summary}
-Window #{window_id}   #{?@agent_attention,#{@agent_attention} #{@agent_attention_pane},clear}
+Window #{window_id}   #{?@agent_attention,#{@agent_attention} #{@agent_attention_pane},clear}#{?#{E:@tmux_attention_tab_count},   #{@agent_attention_count} requests,}
 Priority: input > blocked > review > done (newest wins a tie)
 
 Recent attention, newest first'
@@ -1714,19 +1717,38 @@ Recent attention, newest first'
 				icon["done"]=$4
 				next
 			}
-			NF {
-				gsub(/[[:cntrl:]]/, "?")
-				if (match($0, /  (input|blocked|review|done)  source=/)) {
-					split(substr($0,RSTART,RLENGTH), fields, " ")
-					state=fields[1]
-					if (ENVIRON["FZF_PREVIEW_COLUMNS"]) {
-						sub(/^[0-9-]+ /, "")
-						sub(/  source=[^ ]+  reason=/, "  ")
-						sub(/  id=[0-9a-f]*$/, "")
-					}
-					if (icon[state] != "") printf "%s ",icon[state]
+			/^[0-9-]+ [0-9:]+  / {
+				# Only adjacent writes with the same state, source and reason
+				# form a run. Keep all marker IDs in the full CLI output.
+				key=$0
+				sub(/^[0-9-]+ [0-9:]+  /, "", key)
+				sub(/  id=[0-9a-f]+$/, "", key)
+				if (key ~ /^marked  / && key == previous) {
+					repeats[start]++
+					if (ENVIRON["FZF_PREVIEW_COLUMNS"]) next
+				} else {
+					start=NR
+					previous=key
 				}
-				print
+			}
+			NF { line[NR]=$0 }
+			END {
+				for (i=2; i<=NR; i++) {
+					if (!(i in line)) continue
+					$0=line[i]
+					gsub(/[[:cntrl:]]/, "?")
+					if (match($0, /  (input|blocked|review|done)  source=/)) {
+						split(substr($0,RSTART,RLENGTH), fields, " ")
+						state=fields[1]
+						if (ENVIRON["FZF_PREVIEW_COLUMNS"]) {
+							sub(/^[0-9-]+ /, "")
+							sub(/  source=[^ ]+  reason=/, "  ")
+							sub(/  id=[0-9a-f]*$/, "")
+						}
+						if (icon[state] != "") printf "%s ",icon[state]
+					}
+					print $0 (repeats[i] ? "  ×" (1 + repeats[i]) : "")
+				}
 			}'
 		exit 0
 		;;

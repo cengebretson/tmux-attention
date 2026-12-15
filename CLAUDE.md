@@ -9,7 +9,7 @@ See `README.md` for what the plugin does, its parts (TPM plugin, CLI, agent hook
 - `tmux-attention.tmux` — TPM entry: sets default `@tmux_attention_*` options, exports
   the `@tmux_attention_status` format, and installs clear-on-view hooks (all at index
   `[90]` on `after-select-window` / `client-attached` / `client-session-changed` /
-  `pane-focus-in`, plus summary refresh on `after-kill-pane`; re-sourcing updates
+  `pane-focus-in`, plus summary refresh on `window-layout-changed`; re-sourcing updates
   each hook in place).
 - `scripts/tmux-attention` — POSIX-sh CLI: sets/clears authoritative
   `@agent_pane_attention` state (`input`, `blocked`, `review`, `done`), derives
