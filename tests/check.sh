@@ -1129,6 +1129,8 @@ assert_contains '"verified":true' "$owner_json" "get json reports verification"
 for event in 1 2 3 4 5 6 7 8 9; do
 	"$marker_cli" input --target "$owner_pane" --reason "request-$event"
 done
+archive="$(tmux_test show-options -p -t "$owner_pane" | grep '^@agent_day_')"
+assert_contains "reason=request-1" "$archive" "Orbit retains events displaced from the CLI slots"
 history="$("$marker_cli" why --target "$owner_pane")"
 assert_not_contains "request-1" "$history" "history evicts older entries"
 assert_contains "reason=request-9" "$(printf '%s\n' "$history" | sed -n '/ id=/{p;q;}')" "newest marker appears first"
@@ -1163,6 +1165,7 @@ id="$(tmux_test show-option -pqv -t "$owner_pane" @agent_pane_attention_id)"
 assert_eq "" "$("$marker_cli" get --target "$owner_pane")" "ack clears selected marker"
 assert_contains replacement "$(tmux_test show-option -pqv -t "$owner_pane" @agent_last_clear)" "receipt records the cleared reason"
 "$marker_cli" disown --target "$owner_pane"
+assert_not_contains "@agent_day_" "$(tmux_test show-options -p -t "$owner_pane")" "disown drops Orbit history"
 assert_eq "" "$(tmux_test show-option -pqv -t "$owner_pane" @agent_last_clear)" "recent clears do not cross owners"
 
 "$marker_cli" claim --owner previous --target "$owner_pane"

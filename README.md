@@ -13,6 +13,11 @@ writes, clears, and stale view timers that kept a replacement marker. Each row
 shows local time, state, source, reason, and marker ID. History lives in tmux
 memory and resets when the pane is claimed, disowned, or closed.
 
+Orbit 0.3.0 can search the last 24 hours per open pane. Events displaced
+from the eight slots above rotate through 25 hourly pane options. Orbit
+filters by event time. An inactive pane can retain expired data in memory
+until a slot is reused or the pane resets. No history file is written.
+
 The heading identifies the session, window, pane index and agent or command.
 Consecutive requests with the same state, source and reason get a repeat
 count. Compact fzf previews show one row per run. Full `why` output keeps

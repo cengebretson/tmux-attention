@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Retain displaced attention events in hourly tmux pane options for Orbit's rolling 24-hour History. Keep the eight-event `why` display and reset all history on ownership changes.
+
 ## [0.21.0] - 2026-12-16
 
 ### Added

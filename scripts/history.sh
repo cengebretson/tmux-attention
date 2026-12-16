@@ -21,6 +21,22 @@ history_commands() {
 			printf 'set-option -pqu -t %s @agent_pane_snooze_until ; ' "$hist_pane"
 			;;
 	esac
+	# Keep the eight CLI slots intact. Before rotating, append the displaced
+	# event to one of 25 UTC-hour buckets (both partial hours plus 23 full
+	# hours). Orbit applies the exact cutoff using the event's own time.
+	if [ "$hist_action" = reset ]; then
+		hist_slot=0
+		while [ "$hist_slot" -lt 25 ]; do
+			printf 'set-option -pqu -t %s @agent_day_%s ; ' "$hist_pane" "$hist_slot"
+			hist_slot=$((hist_slot + 1))
+		done
+	else
+		hist_hour=$(($(date +%s) / 3600))
+		hist_bucket="@agent_day_$((hist_hour % 25))"
+		printf "set-option -pqF -t %s %s '#{?#{m:%s:*,#{%s}},#{%s},%s:}' ; " \
+			"$hist_pane" "$hist_bucket" "$hist_hour" "$hist_bucket" "$hist_bucket" "$hist_hour"
+		printf "set-option -paqF -t %s %s '#{@agent_history_7}\037' ; " "$hist_pane" "$hist_bucket"
+	fi
 	hist_slot=7
 	while [ "$hist_slot" -gt 0 ]; do
 		if [ "$hist_action" = reset ]; then
