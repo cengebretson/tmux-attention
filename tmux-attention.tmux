@@ -28,6 +28,8 @@ set_default_option "@tmux_attention_icon_done" ""
 set_default_option "@tmux_attention_icon_idle" "○"
 set_default_option "@tmux_attention_icon_snoozed" "󰒲"
 set_default_option "@tmux_attention_icon_working" "✦"
+set_default_option "@tmux_attention_icon_pinned" "★"
+set_default_option "@tmux_attention_permission_delay" "5"
 set_default_option "@tmux_attention_clear_delay" "4"
 set_default_option "@tmux_attention_clear_on_view" "on"
 set_default_option "@tmux_attention_clear_states" "input blocked review done"
@@ -195,6 +197,7 @@ set_default_option "@tmux_attention_tab_count" '#{?#{e|>:#{@agent_attention_coun
 # pane of that window, including inactive splits. Keep the label and icon free
 # for the theme and normalize multiple matching panes to a single flag.
 set_default_option "@tmux_attention_tab_pinned" '#{?#{P:#{?#{==:#{@orbit_favorite},1},1,}},1,}'
+set_default_option "@tmux_attention_tab_pin" '#{?#{E:@tmux_attention_tab_pinned},#{@tmux_attention_icon_pinned},}'
 set_default_option "@tmux_attention_tab_separator" " · "
 #
 # Automatic names always become context. Deliberate names use one of three modes:

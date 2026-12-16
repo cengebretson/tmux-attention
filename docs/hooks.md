@@ -80,10 +80,14 @@ Installed hooks:
 
 | Event | Matcher | Command |
 |-------|---------|---------|
-| `Notification` | `permission_prompt|idle_prompt` | `tmux-attention input` |
+| `Notification` | `permission_prompt` | `tmux-attention permission-request --source claude` |
+| `PostToolUse` | `*` | `tmux-attention permission-finished --source claude` |
 | `StopFailure` | none | `tmux-attention blocked` |
 | `UserPromptSubmit` | none | `tmux-attention turn-start` |
 | `Stop` | none | `tmux-attention turn-done --source claude --reason response_ready` |
+
+Claude idle notifications leave the current marker alone. A permission prompt
+shows input immediately. Completing a tool retires Claude’s permission marker.
 
 After installing Claude Code hooks, use `/hooks` in Claude Code to verify the
 installed hook definitions. The Claude Code hook menu is read-only; edits are
@@ -104,10 +108,23 @@ Installed hooks:
 
 | Event | Matcher | Command |
 |-------|---------|---------|
-| `PreToolUse` | `.*` | `tmux-attention turn-active` |
-| `PermissionRequest` | `.*` | `tmux-attention input` |
+| `PreToolUse` | `.*` | `tmux-attention turn-active --source codex` |
+| `PermissionRequest` | `.*` | `tmux-attention permission-request --source codex` |
+| `PostToolUse` | `.*` | `tmux-attention permission-finished --source codex` |
 | `UserPromptSubmit` | none | `tmux-attention turn-start` |
 | `Stop` | none | `tmux-attention turn-done --source codex --reason response_ready` |
+
+Codex waits five seconds before showing input. Set
+`set -g @tmux_attention_permission_delay 0` for immediate alerts, or choose
+a whole number of seconds from 1 to 999. The next tool start or completion
+cancels the timer and retires a visible Codex permission. A new prompt,
+completion, explicit clear, replacement alert or pane owner change invalidates
+the timer. The hooks track one outstanding permission per pane. A tool event
+from the same agent can therefore dismiss a concurrent request.
+
+When upgrading direct hooks from 0.20, rerun `scripts/install-hooks codex`
+and/or `scripts/install-hooks claude` for the agents you use. Dispatcher users
+should update their handlers with the commands above and skip direct installation.
 
 After installing Codex hooks, use `/hooks` in Codex to review and trust the
 installed hook definitions. Codex skips non-managed hooks until they are

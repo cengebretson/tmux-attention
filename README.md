@@ -126,6 +126,8 @@ set -g @tmux_attention_icon_done ""
 set -g @tmux_attention_icon_idle "○"
 set -g @tmux_attention_icon_snoozed "󰒲"
 set -g @tmux_attention_icon_working "✦"
+set -g @tmux_attention_icon_pinned "★"
+set -g @tmux_attention_permission_delay 5  # Codex, seconds. Zero is immediate.
 set -g @tmux_attention_clear_delay "4"
 set -g @tmux_attention_clear_on_view "on"
 # Optional: keep input and blocked markers until cleared explicitly or by a hook.
@@ -235,12 +237,31 @@ To mark windows with pinned Orbit panes, append the following to both
 window text formats (normal and current). This is optional.
 
 ```tmux
-#{?#{E:@tmux_attention_tab_pinned}, ★,}
+#{?#{E:@tmux_attention_tab_pinned}, #{@tmux_attention_icon_pinned},}
 ```
 
-The flag returns `1` if any pane in the window has `@orbit_favorite` set to
+Use `#{E:@tmux_attention_tab_pin}` for the icon alone with no leading space.
+The flag `#{E:@tmux_attention_tab_pinned}` returns `1` if any pane in the window has `@orbit_favorite` set to
 `1`, otherwise it returns an empty string. The check runs when tmux draws
 the tab. It needs no Orbit process and leaves icons and window names alone.
+
+### Orbit Symbols 2.3 and C+ badges
+
+Install both fonts from [Orbit](https://github.com/cengebretson/tmux-orbit)
+on each client. For Ghostty, map `U+F5100-U+F51E3` to `Orbit Symbols 2.3`.
+Load the Visor preset before Attention to share status icons and animation
+frames. These optional lines assume the standard TPM checkout location.
+
+```tmux
+source-file ~/.config/tmux/plugins/tmux-orbit/font/v2/visor.conf
+source-file ~/.config/tmux/plugins/tmux-orbit/font/v2/numbers.conf
+set -g @tmux_attention_icon_pinned "󵄜"
+```
+
+Use `#{E:@orbit_number_outline}` in inactive window formats and
+`#{E:@orbit_number_solid}` in the current window format. Leave a space
+after each badge. Windows 1–9 use badges. Other indexes stay numeric.
+The formats work independently of your picker bindings.
 
 Print the Catppuccin snippet:
 
@@ -577,10 +598,9 @@ completed-response transition: it clears that context and sets the pane's
 own source. A following `turn-start` clears the marker as the next response
 begins.
 
-`turn-active` is the idempotent activity counterpart to `turn-start`. It does
-nothing while the pane is already active, but restores active context and
-clears a stale completion marker if agent activity continues after a Stop
-event.
+`turn-active` restores missing active context and retires a stale completion
+after a Stop event. With `--source codex` it also retires Codex permissions
+on already active panes. It preserves manual requests, reviews and failures.
 
 ## Agent Hooks
 
@@ -604,6 +624,12 @@ working state if Codex emits an intermediate Stop before the overall task is
 finished. The window context returns to its PWD fallback only after the final
 pane agent stops. Permission and failure hooks set attention on their
 originating pane.
+
+Claude idle prompts are ignored. Claude permission prompts appear immediately.
+Codex permission prompts appear after five seconds by default. A resumed tool
+or completed tool clears the matching permission. The delay measures elapsed
+time, so a slow automatic approval can still appear. After upgrading, refresh
+[managed hooks or your dispatcher](docs/hooks.md) to enable these events.
 
 ## Test
 

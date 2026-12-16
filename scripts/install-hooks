@@ -108,13 +108,24 @@ def command(state, marker):
 
 
 CLAUDE_HOOKS = {
-    "Notification": [
+    "PostToolUse": [
         {
-            "matcher": "permission_prompt|idle_prompt",
+            "matcher": "*",
             "hooks": [
                 {
                     "type": "command",
-                    "command": command("input", "claude:notification"),
+                    "command": command("permission-finished --source claude", "claude:permission-finished"),
+                }
+            ],
+        }
+    ],
+    "Notification": [
+        {
+            "matcher": "permission_prompt",
+            "hooks": [
+                {
+                    "type": "command",
+                    "command": command("permission-request --source claude", "claude:notification"),
                 }
             ],
         }
@@ -155,13 +166,24 @@ CLAUDE_HOOKS = {
 }
 
 CODEX_HOOKS = {
+    "PostToolUse": [
+        {
+            "matcher": ".*",
+            "hooks": [
+                {
+                    "type": "command",
+                    "command": command("permission-finished --source codex", "codex:permission-finished"),
+                }
+            ],
+        }
+    ],
     "PreToolUse": [
         {
             "matcher": ".*",
             "hooks": [
                 {
                     "type": "command",
-                    "command": command("turn-active", "codex:turn-active"),
+                    "command": command("turn-active --source codex", "codex:turn-active"),
                 }
             ],
         }
@@ -172,7 +194,7 @@ CODEX_HOOKS = {
             "hooks": [
                 {
                     "type": "command",
-                    "command": command("input", "codex:permission-request"),
+                    "command": command("permission-request --source codex", "codex:permission-request"),
                 }
             ],
         }

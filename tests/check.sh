@@ -160,6 +160,9 @@ pin_flag() {
 }
 assert_eq "" "$(pin_flag "$target_pane")" "pin is absent without Orbit"
 tmux_test set-option -pt "$other_pane" @orbit_favorite 1
+tmux_test set-option -g @tmux_attention_icon_pinned PIN
+assert_eq "PIN" "$(tmux_test display-message -pt "$target_pane" '#{E:@tmux_attention_tab_pin}')" "custom pin renders for an inactive split"
+tmux_test set-option -g @tmux_attention_icon_pinned "★"
 assert_eq "1" "$(pin_flag "$target_pane")" "pin includes an inactive split"
 assert_eq "" "$(pin_flag "$pane")" "pins are scoped to their window"
 tmux_test set-option -pt "$target_pane" @orbit_favorite 1
@@ -540,6 +543,49 @@ assert_eq "$(tmux_test show-window-option -t "$target_pane" -v @agent_context_id
 assert_eq "" "$(tmux_test show-options -pqv -t "$target_pane" @agent_pane_attention)" "turn-active clears a premature response-ready marker"
 assert_eq "1" "$(tmux_test show-options -pqv -t "$target_pane" @agent_pane_context_active)" "turn-active restores pane context after continued activity"
 assert_eq "CONTINUED" "$(tmux_test show-options -pqv -t "$target_pane" @agent_pane_context_project)" "turn-active restores the continued project"
+permission_cli="$ROOT_DIR/scripts/tmux-attention"
+permission_state() {
+	tmux_test show-options -pqv -t "$target_pane" @agent_pane_attention
+}
+assert_eq "★" "$(tmux_test show-options -gqv @tmux_attention_icon_pinned)" "portable pin default"
+assert_eq "5" "$(tmux_test show-options -gqv @tmux_attention_permission_delay)" "Codex grace period defaults to five seconds"
+tmux_test set-option -g @tmux_attention_permission_delay 1
+"$permission_cli" permission-request --target "$target_pane" --source codex
+assert_eq "" "$(permission_state)" "quick approval starts without a bolt"
+"$permission_cli" permission-finished --target "$target_pane" --source codex
+sleep 2
+assert_eq "" "$(permission_state)" "quick approval cannot flash later"
+"$permission_cli" permission-request --target "$target_pane" --source codex
+assert_eq "input" "$(wait_for_window_option "$target_pane" @agent_attention input)" "waiting permission becomes visible"
+"$permission_cli" turn-active --target "$target_pane" --source codex
+assert_eq "" "$(permission_state)" "continuation clears the permission even without PostToolUse"
+assert_eq "CONTINUED" "$(tmux_test show-options -pqv -t "$target_pane" @agent_pane_context_project)" "permission preserves project"
+"$permission_cli" permission-request --target "$target_pane" --source claude
+assert_eq "input" "$(permission_state)" "Claude permission is immediate"
+"$permission_cli" permission-finished --target "$target_pane" --source codex
+assert_eq "input" "$(permission_state)" "other agent cannot clear Claude permission"
+"$permission_cli" permission-finished --target "$target_pane" --source claude
+assert_eq "" "$(permission_state)" "Claude completion clears its own permission"
+"$permission_cli" permission-request --target "$target_pane" --source codex
+"$permission_cli" review --target "$target_pane"
+sleep 2
+assert_eq "review" "$(permission_state)" "queued permission cannot replace review"
+"$permission_cli" clear --target "$target_pane"
+tmux_test set-option -g @tmux_attention_permission_delay 0
+"$permission_cli" permission-request --target "$target_pane" --source codex
+assert_eq "input" "$(permission_state)" "zero delay is immediate"
+"$permission_cli" input --target "$target_pane" --source codex --reason manual
+"$permission_cli" permission-finished --target "$target_pane" --source codex
+assert_eq "input" "$(permission_state)" "manual input survives completion"
+"$permission_cli" clear --target "$target_pane"
+tmux_test set-option -g @tmux_attention_permission_delay 5
+"$permission_cli" permission-request --target "$target_pane" --source codex
+"$permission_cli" turn-done --target "$target_pane"
+assert_eq "" "$(tmux_test show-options -pqv -t "$target_pane" @agent_pending_permission)" "stop cancels a pending permission"
+"$permission_cli" review --target "$target_pane"
+"$permission_cli" turn-active --source codex --project CONTINUED --target "$target_pane"
+assert_eq "review" "$(permission_state)" "inactive continuation preserves unrelated requests"
+
 
 "$ROOT_DIR/scripts/tmux-attention" review --target "$target_pane" --reason needs_review
 "$ROOT_DIR/scripts/tmux-attention" turn-active --target "$target_pane" --project IGNORED
@@ -731,6 +777,9 @@ absolute_print="$(
 )"
 assert_contains "/opt/tmux-attention/tmux-attention" \
 	"$absolute_print" "managed command keeps an absolute CLI path outside \$HOME"
+assert_not_contains "idle_prompt" "$absolute_print" "idle prompts never become requests"
+assert_contains "permission_prompt" "$absolute_print" "Claude permission matcher"
+assert_contains "permission-finished --source claude" "$absolute_print" "Claude retires resolved permissions"
 assert_contains "tmux-attention turn-start" "$absolute_print" "Claude hooks start agent context"
 assert_not_contains "--agent" "$absolute_print" "Claude hooks do not send agent identity"
 assert_contains "turn-done --source claude --reason response_ready" "$absolute_print" "Claude Stop hook marks a completed response"
@@ -742,6 +791,8 @@ absolute_codex_print="$(
 )"
 assert_contains '"PreToolUse"' "$absolute_codex_print" "Codex hooks observe resumed tool activity"
 assert_contains '"matcher": ".*"' "$absolute_codex_print" "Codex activity hook matches every tool"
+assert_contains "permission-request --source codex" "$absolute_codex_print" "Codex delay hook"
+assert_contains "permission-finished --source codex" "$absolute_codex_print" "Codex completion hook"
 assert_contains "turn-active" "$absolute_codex_print" "Codex activity hook restores working context"
 assert_contains "turn-done --source codex --reason response_ready" "$absolute_codex_print" "Codex Stop hook marks a completed response"
 
@@ -766,7 +817,7 @@ for path in sys.argv[1:]:
 print(count)
 PY
 )"
-assert_eq "8" "$hook_marker_count" "hook installer is idempotent"
+assert_eq "10" "$hook_marker_count" "hook installer is idempotent"
 
 TMUX_ATTENTION_CLAUDE_SETTINGS="$CLAUDE_SETTINGS" \
 TMUX_ATTENTION_CODEX_HOOKS="$CODEX_HOOKS" \

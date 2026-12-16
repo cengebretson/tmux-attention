@@ -6,6 +6,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Delay Codex input notifications by five seconds by default. Set `@tmux_attention_permission_delay` to zero for immediate alerts.
+- Expose `@tmux_attention_icon_pinned` and `@tmux_attention_tab_pin` for custom Orbit pins and document Symbols 2.3 badges.
+
+### Fixed
+
+- Ignore Claude idle prompts and retire resolved permissions on tool completion. Refresh managed hooks after upgrading.
+- Cancel stale permission timers and preserve unrelated requests when Codex resumes work.
+
 ## [0.20.0] - 2026-12-15
 
 ### Changed

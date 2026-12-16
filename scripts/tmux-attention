@@ -36,7 +36,9 @@ Usage: tmux-attention [input|blocked|review|done|clear] [--target <tmux-target>]
        tmux-attention list [--session <session>] [--format text|json]
        tmux-attention turn-start [--project <project>] [--slug <slug>]
                                  [--target <tmux-target>]
-       tmux-attention turn-active [--project <project>] [--slug <slug>]
+       tmux-attention turn-active [--source codex] [--project <project>] [--slug <slug>]
+       tmux-attention permission-request --source claude|codex [--target <pane>]
+       tmux-attention permission-finished --source claude|codex [--target <pane>]
                                   [--target <tmux-target>]
        tmux-attention turn-stop [--target <tmux-target>]
        tmux-attention turn-done [--target <tmux-target>]
@@ -76,8 +78,12 @@ format renders the most recently active project while any pane is working and
 falls back to the current pane directory otherwise.
 
 turn-active idempotently restores a missing active-turn context. It is intended
-for activity hooks that may run repeatedly: an already-active pane is left
-untouched, while an inactive pane follows the same transition as turn-start.
+for repeated activity hooks. With --source codex it also retires pending
+Codex permissions. Other requests survive automatic continuation.
+
+permission-request waits @tmux_attention_permission_delay seconds for Codex
+(default 5, 0 for immediate). Claude permission prompts appear immediately.
+permission-finished cancels only permission notifications for that source.
 
 turn-done atomically clears the target pane's active-turn context and sets its
 done attention marker. Its default source is turn and its default reason is
@@ -324,6 +330,7 @@ set_attention() {
 		clear|none|off)
 			tmux if-shell -F -t "$target" '#{@agent_pane_attention}' "$(history_commands "$target" "${event_type:-manual} cleared")" \; \
 				set-option -pq -t "$target" @agent_pane_attention '' \; \
+				set-option -pqu -t "$target" @agent_pending_permission \; \
 				set-option -pq -t "$target" @agent_pane_attention_source '' \; \
 				set-option -pq -t "$target" @agent_pane_attention_reason '' \; \
 				set-option -pq -t "$target" @agent_pane_attention_id '' \; \
@@ -336,6 +343,7 @@ set_attention() {
 
 	marker_id="$(new_marker_id)"
 	tmux set-option -pq -t "$target" @agent_pane_attention "$attention_state" \; \
+		set-option -pqu -t "$target" @agent_pending_permission \; \
 		set-option -pq -t "$target" @agent_pane_attention_source "$source" \; \
 		set-option -pq -t "$target" @agent_pane_attention_reason "$reason" \; \
 		set-option -pq -t "$target" @agent_pane_attention_id "$marker_id" \; \
@@ -388,6 +396,7 @@ claim_pane() {
 	# Clear any inherited marker as the pane changes hands, so a new agent never
 	# starts life wearing the previous occupant's state.
 	tmux set-option -pq -t "$target" @agent_pane_owner "$owner" \; \
+		set-option -pqu -t "$target" @agent_pending_permission \; \
 		if-shell -F -t "$target" 1 "$(history_commands "$target" reset)" \; \
 		set-option -pq -t "$target" @agent_pane_attention '' \; \
 		set-option -pq -t "$target" @agent_pane_attention_source '' \; \
@@ -519,6 +528,7 @@ disown_pane() {
 	# outlive the stamp -- a marker claiming verification with nothing to have
 	# verified it against is worse than an unverified one.
 	tmux set-option -pq -t "$target" @agent_pane_owner '' \; \
+		set-option -pqu -t "$target" @agent_pending_permission \; \
 		if-shell -F -t "$target" 1 "$(history_commands "$target" reset)" \; \
 		set-option -pq -t "$target" @agent_pane_attention_verified '' \; \
 		set-option -pq -t "$target" @agent_pane_context_override '' \; \
@@ -1025,15 +1035,15 @@ set_turn_start() {
 		context_tab_project="$(printf '%s\n' "$context_details" | sed -n '3p')"
 	fi
 
-	# A submitted prompt both begins this pane's active turn and resolves this
-	# pane's previous input marker.
-	tmux if-shell -F -t "$target" '#{@agent_pane_attention}' "$(history_commands "$target" "turn-start cleared")" \; \
-		set-option -pq -t "$target" @agent_pane_attention '' \; \
-		set-option -pq -t "$target" @agent_pane_attention_source '' \; \
-		set-option -pq -t "$target" @agent_pane_attention_reason '' \; \
-		set-option -pq -t "$target" @agent_pane_attention_id '' \; \
-		set-option -pq -t "$target" @agent_pane_attention_updated_at '' \; \
-		set-option -pq -t "$target" @agent_pane_attention_verified '' \; \
+	# Only a new prompt clears arbitrary requests. Automatic continuations
+	# may retire a premature completion, even if an alert arrives mid-lookup.
+	clear_guard='#{@agent_pane_attention}'
+	if [ "$state" = turn-active ]; then
+		clear_guard='#{==:#{@agent_pane_attention},done}'
+	else
+		tmux set-option -pqu -t "$target" @agent_pending_permission
+	fi
+	tmux if-shell -F -t "$target" "$clear_guard" "$(clear_marker_commands 'turn-start cleared')" \; \
 		set-option -pq -t "$target" @agent_pane_context_active '1' \; \
 		set-option -pq -t "$target" @agent_pane_context_project "$project" \; \
 		set-option -pq -t "$target" @agent_pane_context_tab_project "$context_tab_project" \; \
@@ -1096,7 +1106,65 @@ set_project_override() {
 	recompute_window_summary
 }
 
+clear_marker_commands() {
+	history_commands "$target" "$1"
+	for field in attention attention_id attention_source attention_reason attention_updated_at attention_verified; do
+		printf " ; set-option -pq -t %s @agent_pane_%s ''" "$target" "$field"
+	done
+}
+
+# A timer may outlive a hook, a prompt, or even a pane owner. Test its
+# generation and set the marker together on the tmux server.
+show_permission() {
+	guard="#{&&:#{==:#{@agent_pending_permission},$source:$token},#{==:#{@agent_pane_attention},}}"
+	commands="set-option -pqu -t $target @agent_pending_permission"
+	commands="$commands ; set-option -pq -t $target @agent_pane_attention input"
+	commands="$commands ; set-option -pq -t $target @agent_pane_attention_source $source"
+	commands="$commands ; set-option -pq -t $target @agent_pane_attention_reason permission_request"
+	commands="$commands ; set-option -pq -t $target @agent_pane_attention_id $token"
+	commands="$commands ; set-option -pq -t $target @agent_pane_attention_updated_at $(date +%s)"
+	commands="$commands ; set-option -pq -t $target @agent_pane_attention_verified '$write_verified'"
+	commands="$commands ; $(history_commands "$target" marked) ; display-message -p shown"
+	shown=$(tmux if-shell -F -t "$target" "$guard" "$commands") || return 1
+	[ "$shown" = shown ] || return 0
+	recompute_window_summary
+	schedule_clear_if_viewed
+}
+
+request_permission() {
+	delay=0
+	if [ "$source" = codex ]; then
+		delay=$(tmux show-options -gqv @tmux_attention_permission_delay)
+		case "$delay" in ''|*[!0-9]*|????*) delay=5 ;; esac
+	fi
+	token=$(new_marker_id)
+	tmux set-option -pq -t "$target" @agent_pending_permission "$source:$token" || return 1
+	if [ "$delay" -eq 0 ]; then
+		show_permission
+	else
+		# Detach all hook pipes so the agent can decide immediately.
+		(sleep "$delay" && show_permission) </dev/null >/dev/null 2>&1 &
+	fi
+}
+
+finish_permission() {
+	# Only a matching permission marker belongs to this hook. Keep manual
+	# requests, other agents and replacement alerts intact.
+	pending="#{m:$source:*,#{@agent_pending_permission}}"
+	current=$(tmux if-shell -F -t "$target" "$pending" "set-option -pqu -t $target @agent_pending_permission" \; \
+		display-message -pt "$target" '#{@agent_pane_attention}:#{@agent_pane_attention_source}:#{@agent_pane_attention_reason}:#{@agent_pane_attention_id}') || return 1
+	case "$current" in
+		"input:$source:permission_request:"?*)
+			selected_id=${current##*:}
+			inbox_action permission-finished
+			;;
+	esac
+}
+
 set_turn_active() {
+	if [ "$source" = codex ]; then
+		finish_permission || return 1
+	fi
 	if [ "$(get_pane_option @agent_pane_context_active)" = "1" ]; then
 		return 0
 	fi
@@ -1111,6 +1179,7 @@ set_turn_stop() {
 	}
 
 	tmux set-option -pq -t "$target" @agent_pane_context_active '' \; \
+		set-option -pqu -t "$target" @agent_pending_permission \; \
 		set-option -pq -t "$target" @agent_pane_context_project '' \; \
 		set-option -pq -t "$target" @agent_pane_context_tab_project '' \; \
 		set-option -pq -t "$target" @agent_pane_context_specific '' \; \
@@ -1133,6 +1202,7 @@ set_turn_done() {
 	# Apply the completed-turn transition in one tmux command queue so the pane
 	# cannot briefly render as idle without its response-ready marker.
 	tmux set-option -pq -t "$target" @agent_pane_attention 'done' \; \
+		set-option -pqu -t "$target" @agent_pending_permission \; \
 		set-option -pq -t "$target" @agent_pane_attention_source "$source" \; \
 		set-option -pq -t "$target" @agent_pane_attention_reason "$reason" \; \
 		set-option -pq -t "$target" @agent_pane_attention_id "$marker_id" \; \
@@ -1276,12 +1346,9 @@ print_list() {
 inbox_action() {
 	case "$selected_id" in ''|*[!0-9a-f]*) return 2 ;; esac
 	guard="#{&&:#{@agent_pane_attention},#{==:#{@agent_pane_attention_id},$selected_id}}"
-	case "$state" in
-		ack)
-			commands="$(history_commands "$target" 'ack cleared')"
-			for field in attention attention_id attention_source attention_reason attention_updated_at attention_verified; do
-				commands="$commands ; set-option -pq -t $target @agent_pane_$field ''"
-			done
+	case "${1:-$state}" in
+		ack|permission-finished)
+			commands="$(clear_marker_commands "${1:-ack} cleared")"
 			;;
 		snooze)
 			case "$minutes" in 5|15|30|60) ;; *) return 2 ;; esac
@@ -1628,7 +1695,7 @@ case "$state" in
 				;;
 		esac
 		;;
-	ack|snooze|wake|why|get|list|turn-start|turn-active|turn-stop|turn-done|refresh|claim|disown|command-start|pr-fetch)
+	permission-request|permission-finished|ack|snooze|wake|why|get|list|turn-start|turn-active|turn-stop|turn-done|refresh|claim|disown|command-start|pr-fetch)
 		;;
 	summary)
 		case "$summary_action" in
@@ -1817,7 +1884,7 @@ if [ -z "$target" ]; then
 fi
 
 case "$state" in
-	ack|snooze|wake|input|blocked|review|done|clear|none|off|turn-start|turn-done|claim|disown)
+	permission-request|permission-finished|turn-active|ack|snooze|wake|input|blocked|review|done|clear|none|off|turn-start|turn-done|claim|disown)
 		pane="$(tmux display-message -p -t "$target" '#{pane_id}')" || { report_invalid_target; exit 1; }
 		case "$pane" in %*[!0-9]*|%|'') report_invalid_target; exit 1 ;; %*) ;; *) report_invalid_target; exit 1 ;; esac
 		target="$pane"
@@ -1842,6 +1909,21 @@ esac
 # Every write below goes through this one check, rather than each writer
 # repeating it.
 owner_matches || exit 1
+
+case "$state" in
+	permission-request|permission-finished)
+		case "$source" in
+			claude|codex) ;;
+			*) printf 'tmux-attention: permission hooks require --source claude or codex\n' >&2; exit 2 ;;
+		esac
+		if [ "$state" = permission-request ]; then
+			request_permission
+		else
+			finish_permission
+		fi
+		exit $?
+		;;
+esac
 
 case "$state" in
 	project)
