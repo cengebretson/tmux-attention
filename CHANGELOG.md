@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-16
+
 ### Added
 
 - Retain displaced attention events in hourly tmux pane options for Orbit's rolling 24-hour History. Keep the eight-event `why` display and reset all history on ownership changes.
@@ -512,7 +514,8 @@ who can run tmux can set the option too.
   server and a GitHub Actions CI workflow running ShellCheck and the tests.
 - Documentation: `README.md` and `docs/hooks.md`.
 
-[Unreleased]: https://github.com/cengebretson/tmux-attention/compare/v0.21.0...HEAD
+[Unreleased]: https://github.com/cengebretson/tmux-attention/compare/v0.22.0...HEAD
+[0.22.0]: https://github.com/cengebretson/tmux-attention/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/cengebretson/tmux-attention/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/cengebretson/tmux-attention/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/cengebretson/tmux-attention/compare/v0.18.0...v0.19.0
