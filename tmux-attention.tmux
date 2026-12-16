@@ -238,21 +238,30 @@ queue_tmux set-hook -gu 'after-kill-pane[90]'
 layout_gate='#{!=:#{@agent_summary_panes},#{P:#{pane_id}}}'
 queue_tmux set-hook -g 'window-layout-changed[90]' "if -F '$layout_gate' '$refresh_context'"
 
+# Both the view timer and the next command recognize only our shell warning.
+queue_tmux set-option -g @_tmux_attention_shell_failure '#{==:#{@agent_pane_attention}:#{@agent_pane_attention_source}:#{@agent_pane_attention_reason},blocked:shell:command_failed}'
+
 # Long shell commands (tmux 3.8 OSC 133 events). The format gate keeps the hook
 # free for short commands and agent-owned panes, so run-shell only spawns when a
 # marker will actually be written. pane_command_status/duration describe the
 # command that just finished in the hook's pane.
 if [ "$supports_38" = 1 ]; then
+	# A command finishing must not overwrite a pending agent alert or snooze.
+	shell_free="#{&&:#{==:#{@agent_pane_snooze_until},},#{||:#{==:#{@agent_pane_attention},},#{==:#{@agent_pane_attention_source},shell}}}"
 	shell_done_gate="#{&&:#{==:#{@tmux_attention_shell_done},on},#{&&:#{==:#{@agent_pane_owner},},#{e|>=:#{pane_command_duration},#{@tmux_attention_shell_done_min_seconds}}}}"
 	shell_done_run="run-shell -b \"\\\"$CURRENT_DIR/scripts/tmux-attention\\\" #{?#{==:#{pane_command_status},0},done,blocked} --target \\\"#{pane_id}\\\" --source shell --reason #{?#{==:#{pane_command_status},0},command_finished,command_failed} >/dev/null 2>&1 || true\""
-	queue_tmux set-hook -g "pane-command-finished[90]" "if -F '$shell_done_gate' '$shell_done_run'"
+	queue_tmux set-hook -g "pane-command-finished[90]" "if -F '#{&&:$shell_free,$shell_done_gate}' '$shell_done_run'"
 
 	# Command summary: forget the previous command synchronously (so a command
 	# that ends before the background read cannot inherit the old name), then
 	# capture the new one in the background.
 	command_gate="#{&&:#{==:#{@tmux_attention_command_summary},on},#{==:#{@agent_pane_owner}#{@agent_pane_context_active},}}"
 	command_run="run-shell -b \"\\\"$CURRENT_DIR/scripts/tmux-attention\\\" command-start --target \\\"#{pane_id}\\\" >/dev/null 2>&1 || true\""
-	queue_tmux set-hook -g "pane-command-started[90]" "set-option -pq -t '#{pane_id}' @agent_pane_command '' ; if -F '$command_gate' '$command_run'"
+	# Capture the marker ID at command start, before the background ack.
+	# The CLI compares the ID and snooze deadline again inside tmux.
+	failure_gate="#{&&:#{E:@_tmux_attention_shell_failure},#{&&:$shell_free,#{==:#{@agent_pane_owner},}}}"
+	failure_ack="run-shell -b \"\\\"$CURRENT_DIR/scripts/tmux-attention\\\" ack --target \\\"#{pane_id}\\\" --marker-id #{q:@agent_pane_attention_id} --expect-until 0 >/dev/null 2>&1 || true\""
+	queue_tmux set-hook -g "pane-command-started[90]" "set-option -pq -t '#{pane_id}' @agent_pane_command '' ; if -F '$failure_gate' '$failure_ack' ; if -F '$command_gate' '$command_run'"
 
 	prompt_gate="#{==:#{@tmux_attention_refresh_on_prompt},on}"
 	prompt_run="run-shell -b \"TMUX_ATTENTION_BACKGROUND=1 \\\"$CURRENT_DIR/scripts/tmux-attention\\\" refresh --target \\\"#{window_id}\\\" >/dev/null 2>&1 || true\""

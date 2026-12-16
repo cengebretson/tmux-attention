@@ -18,6 +18,10 @@ $pane
 esac
 enabled="#{==:#{@tmux_attention_clear_on_view},on}"
 eligible="#{m:* #{@agent_pane_attention} *, #{@tmux_attention_clear_states} }"
+# Failed shell commands are also completions. Keep agent blocks subject
+# to the explicit blocked policy, even when done clears on view.
+shell_done="#{&&:#{E:@_tmux_attention_shell_failure},#{m:* done *, #{@tmux_attention_clear_states} }}"
+eligible="#{||:$eligible,$shell_done}"
 ready="#{&&:#{==:#{@agent_pane_snooze_until},},#{&&:$enabled,$eligible}}"
 script_dir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 

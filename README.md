@@ -158,7 +158,7 @@ to a space-separated list to choose which ones expire. Returning to a pane start
 the same marker must still be present and an attached client must still have
 that pane active. This also works when the client is viewing a grouped session.
 
-To keep Input and Blocked visible when jumping between panes with Orbit,
+To keep agent Input and Blocked requests visible when jumping between panes with Orbit,
 use the following settings before loading the plugin. Acknowledging a request
 or starting a new turn can still clear it.
 
@@ -203,7 +203,12 @@ set -g @tmux_attention_shell_done_min_seconds "30"
 ```
 
 Shell markers use source `shell` and reason `command_finished` or
-`command_failed`, and clear on view like any other marker.
+`command_failed`. A failed command shows a blocked warning. It clears when
+the next shell command starts, even if that command is short. With clear on
+view enabled, the usual delay also clears the warning when either `done` or
+`blocked` is in `@tmux_attention_clear_states`. This lets `review done` clear
+shell failures while keeping agent blocks visible. Shell hooks skip
+snoozed markers and existing non-shell alerts.
 
 ### Context details
 

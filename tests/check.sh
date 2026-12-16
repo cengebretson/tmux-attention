@@ -248,7 +248,14 @@ tmux_test kill-window -t "$destination"
 tmux_test kill-window -t "$survivor"
 
 expire="$ROOT_DIR/scripts/clear-after-delay"
-"$marker_cli" blocked --target "$pane"
+"$marker_cli" blocked --target "$pane" --source shell --reason command_failed
+"$expire" "$pane"
+id="$(tmux_test show-option -pqv -t "$pane" @agent_pane_attention_id)"
+view="$(tmux_test show-option -pqv -t "$pane" @agent_pane_view_id)"
+[ -n "$view" ] || fail "shell failure must start a view timer"
+"$expire" "$pane" "$id" "$view"
+assert_eq "" "$(tmux_test show-option -pqv -t "$pane" @agent_pane_attention)" "done policy clears a viewed shell failure"
+"$marker_cli" blocked --target "$pane" --source codex --reason command_failed
 id="$(tmux_test show-option -pqv -t "$pane" @agent_pane_attention_id)"
 "$expire" "$pane" "$id" "$(tmux_test show-option -pqv -t "$pane" @agent_pane_view_id)"
 assert_eq blocked "$(tmux_test show-option -pqv -t "$pane" @agent_pane_attention)" "blocked persists while viewed"
@@ -1342,6 +1349,14 @@ if [ "$tmux_major" -gt 3 ] || { [ "$tmux_major" -eq 3 ] && [ "$tmux_minor" -ge 8
 		assert_eq "command_failed" "$(tmux_test show-options -pqv -t "$shell_pane" @agent_pane_attention_reason)" \
 			"a failing shell command records its reason"
 
+		tmux_test send-keys -t "$shell_pane" 'true' Enter
+		assert_eq "" "$(wait_for_pane_option "$shell_pane" @agent_pane_attention "")" "next short command clears the previous shell failure"
+		assert_eq "" "$(wait_for_window_option "$shell_pane" @agent_attention "")" "shell acknowledgement clears the tab warning"
+
+		"$marker_cli" blocked --target "$shell_pane" --source codex --reason command_failed
+		tmux_test send-keys -t "$shell_pane" 'sleep 1.2; true' Enter
+		sleep 2.5
+		assert_eq "blocked" "$(tmux_test show-option -pqv -t "$shell_pane" @agent_pane_attention)" "starting and finishing commands preserve agent blocks"
 		"$ROOT_DIR/scripts/tmux-attention" clear --target "$shell_pane"
 		tmux_test send-keys -t "$shell_pane" 'sleep 1.2; true' Enter
 		assert_eq "done" "$(wait_for_pane_option "$shell_pane" @agent_pane_attention "done")" \

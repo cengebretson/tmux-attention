@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Clear shell failure warnings on the next command or after viewing the pane with completion clearing enabled. Preserve agent alerts and snoozed markers.
+
 ## [0.22.0] - 2026-12-16
 
 ### Added
