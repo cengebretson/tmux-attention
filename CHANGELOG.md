@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-16
+
 ### Added
 
 - Delay Codex input notifications by five seconds by default. Set `@tmux_attention_permission_delay` to zero for immediate alerts.
@@ -499,7 +501,8 @@ who can run tmux can set the option too.
   server and a GitHub Actions CI workflow running ShellCheck and the tests.
 - Documentation: `README.md` and `docs/hooks.md`.
 
-[Unreleased]: https://github.com/cengebretson/tmux-attention/compare/v0.20.0...HEAD
+[Unreleased]: https://github.com/cengebretson/tmux-attention/compare/v0.21.0...HEAD
+[0.21.0]: https://github.com/cengebretson/tmux-attention/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/cengebretson/tmux-attention/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/cengebretson/tmux-attention/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/cengebretson/tmux-attention/compare/v0.17.1...v0.18.0
