@@ -17,7 +17,7 @@ history_commands() {
 			;;
 	esac
 	case "$hist_action" in
-		marked|reset|*cleared|resumed)
+		marked|*cleared|resumed)
 			printf 'set-option -pqu -t %s @agent_pane_snooze_until ; ' "$hist_pane"
 			;;
 	esac

@@ -10,13 +10,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- Delay Codex input notifications by five seconds by default. Set `@tmux_attention_permission_delay` to zero for immediate alerts.
+- Delay Codex permission alerts by five seconds by default. Set `@tmux_attention_permission_delay` to zero for immediate alerts.
+- Use `ack --expect-until` to preserve reminders another client snoozed or resumed.
+- Include marker IDs and snooze deadlines in JSON lists.
 - Expose `@tmux_attention_icon_pinned` and `@tmux_attention_tab_pin` for custom Orbit pins and document Symbols 2.3 badges.
 
 ### Fixed
 
 - Ignore Claude idle prompts and retire resolved permissions on tool completion. Refresh managed hooks after upgrading.
 - Cancel stale permission timers and preserve unrelated requests when Codex resumes work.
+- Clear stale turn context and summaries when an agent claims or releases a pane.
+- Reject late releases from previous owners and pass the launch ID through shell cleanup.
+- Preserve snooze deadlines when an agent exits or two clients snooze the same request.
+- Restart clear-on-view for eligible reminders that resume in a visible pane.
+- Restore the pending request if tmux cannot schedule its wake timer.
 
 ## [0.20.0] - 2026-12-15
 

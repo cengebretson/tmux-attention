@@ -30,7 +30,7 @@ Usage: tmux-attention [input|blocked|review|done|clear] [--target <tmux-target>]
        tmux-attention event <event> [--target <tmux-target>]
                       [--source <source>] [--reason <reason>]
        tmux-attention get [--target <tmux-target>] [--format text|json]
-       tmux-attention ack --marker-id <id> [--target <pane>]
+       tmux-attention ack --marker-id <id> [--expect-until <0|epoch>] [--target <pane>]
        tmux-attention snooze --minutes <5|15|30|60> --marker-id <id> [--target <pane>]
        tmux-attention why [--target <tmux-target>]
        tmux-attention list [--session <session>] [--format text|json]
@@ -388,6 +388,14 @@ owner_matches() {
 	return 1
 }
 
+reset_owner_commands() {
+	history_commands "$target" reset
+	for field in context_override context_slug context_active context_project context_tab_project context_specific context_updated_at activity summary command; do
+		printf ' ; set-option -pqu -t %s @agent_pane_%s' "$target" "$field"
+	done
+	printf ' ; set-option -pqu -t %s @agent_pending_permission' "$target"
+}
+
 claim_pane() {
 	if [ -z "$owner" ]; then
 		printf 'tmux-attention: claim requires --owner or TMUX_ATTENTION_OWNER\n' >&2
@@ -395,17 +403,18 @@ claim_pane() {
 	fi
 	# Clear any inherited marker as the pane changes hands, so a new agent never
 	# starts life wearing the previous occupant's state.
+	claim_id="$(new_marker_id)"
+	[ -n "$claim_id" ] || return 1
 	tmux set-option -pq -t "$target" @agent_pane_owner "$owner" \; \
-		set-option -pqu -t "$target" @agent_pending_permission \; \
-		if-shell -F -t "$target" 1 "$(history_commands "$target" reset)" \; \
+		set-option -pq -t "$target" @agent_pane_claim_id "$claim_id" \; \
+		if-shell -F -t "$target" 1 "$(reset_owner_commands)" \; \
+		set-option -pqu -t "$target" @agent_pane_snooze_until \; \
 		set-option -pq -t "$target" @agent_pane_attention '' \; \
 		set-option -pq -t "$target" @agent_pane_attention_source '' \; \
 		set-option -pq -t "$target" @agent_pane_attention_reason '' \; \
 		set-option -pq -t "$target" @agent_pane_attention_id '' \; \
 		set-option -pq -t "$target" @agent_pane_attention_updated_at '' \; \
-		set-option -pq -t "$target" @agent_pane_attention_verified '' \; \
-		set-option -pq -t "$target" @agent_pane_context_override '' \; \
-		set-option -pq -t "$target" @agent_pane_context_slug ''
+		set-option -pq -t "$target" @agent_pane_attention_verified '' || return 1
 	recompute_window_summary
 }
 
@@ -457,7 +466,7 @@ $command() {
 	_tao="\$(tmux_attention_claim $command)" || { command $command "\$@"; return \$?; }
 	TMUX_ATTENTION_OWNER="\$_tao" command $command "\$@"
 	_tas=\$?
-	tmux_attention_disown
+	TMUX_ATTENTION_OWNER="\$_tao" tmux_attention_disown
 	return \$_tas
 }
 EOF
@@ -524,15 +533,21 @@ shell_init() {
 }
 
 disown_pane() {
-	# The verified flag means "written by the pane's owner", so it cannot
-	# outlive the stamp -- a marker claiming verification with nothing to have
-	# verified it against is worse than an unverified one.
-	tmux set-option -pq -t "$target" @agent_pane_owner '' \; \
-		set-option -pqu -t "$target" @agent_pending_permission \; \
-		if-shell -F -t "$target" 1 "$(history_commands "$target" reset)" \; \
-		set-option -pq -t "$target" @agent_pane_attention_verified '' \; \
-		set-option -pq -t "$target" @agent_pane_context_override '' \; \
-		set-option -pq -t "$target" @agent_pane_context_slug ''
+	# Read the generation first so a claim during the owner check invalidates
+	# the release. Older panes have an empty generation until their next claim.
+	claim_id="$(tmux show-options -pqv -t "$target" @agent_pane_claim_id)" || return 1
+	case "$claim_id" in *[!0-9a-f]*) return 1 ;; esac
+	if [ -n "$owner" ] && [ "$owner" != "$(get_pane_option @agent_pane_owner)" ]; then
+		printf 'tmux-attention: refusing disown of %s: owner changed\n' "$target" >&2
+		return 1
+	fi
+	# Retain the marker and its snooze deadline, but drop verification.
+	commands="$(reset_owner_commands)"
+	commands="$commands ; set-option -pqu -t $target @agent_pane_owner"
+	commands="$commands ; set-option -pqu -t $target @agent_pane_claim_id"
+	commands="$commands ; set-option -pqu -t $target @agent_pane_attention_verified"
+	released="$(tmux if-shell -F -t "$target" "#{==:#{@agent_pane_claim_id},$claim_id}" "$commands ; display-message -p released")" || return 1
+	[ "$released" = released ] || return 1
 	recompute_window_summary
 }
 
@@ -1285,18 +1300,19 @@ print_get() {
 
 print_list() {
 	separator="$(printf '\037')"
+	list_fields="#{session_name}${separator}#{window_index}${separator}#{window_id}${separator}#{window_name}${separator}#{pane_index}${separator}#{pane_id}${separator}#{@agent_pane_attention}${separator}#{@agent_pane_attention_source}${separator}#{@agent_pane_attention_reason}${separator}#{@agent_pane_attention_updated_at}${separator}#{@agent_pane_attention_id}${separator}#{@agent_pane_snooze_until}"
 	if [ -n "$session" ]; then
-		list_output="$(tmux list-panes -s -t "$session" -F "#{session_name}${separator}#{window_index}${separator}#{window_id}${separator}#{window_name}${separator}#{pane_index}${separator}#{pane_id}${separator}#{@agent_pane_attention}${separator}#{@agent_pane_attention_source}${separator}#{@agent_pane_attention_reason}${separator}#{@agent_pane_attention_updated_at}" 2>/dev/null)" || {
+		list_output="$(tmux list-panes -s -t "$session" -F "$list_fields" 2>/dev/null)" || {
 			printf 'tmux-attention: invalid session: %s\n' "$session" >&2
 			return 1
 		}
 	else
-		list_output="$(tmux list-panes -a -F "#{session_name}${separator}#{window_index}${separator}#{window_id}${separator}#{window_name}${separator}#{pane_index}${separator}#{pane_id}${separator}#{@agent_pane_attention}${separator}#{@agent_pane_attention_source}${separator}#{@agent_pane_attention_reason}${separator}#{@agent_pane_attention_updated_at}" 2>/dev/null)" || return 1
+		list_output="$(tmux list-panes -a -F "$list_fields" 2>/dev/null)" || return 1
 	fi
 
 	case "$format" in
 		text)
-			printf '%s\n' "$list_output" | while IFS="$separator" read -r session_name window_index _window_id _window_name pane_index _pane_id state_value _source_value _reason_value _updated_at_value; do
+			printf '%s\n' "$list_output" | while IFS="$separator" read -r session_name window_index _window_id _window_name pane_index _pane_id state_value _source_value _reason_value _updated_at_value _marker_id _snooze_until; do
 				if [ -n "$state_value" ]; then
 					printf '%s:%s.%s %s\n' "$session_name" "$window_index" "$pane_index" "$state_value"
 				fi
@@ -1305,7 +1321,7 @@ print_list() {
 		json)
 			printf '['
 			first="true"
-			printf '%s\n' "$list_output" | while IFS="$separator" read -r session_name window_index window_id window_name pane_index pane_id state_value source_value reason_value updated_at_value; do
+			printf '%s\n' "$list_output" | while IFS="$separator" read -r session_name window_index window_id window_name pane_index pane_id state_value source_value reason_value updated_at_value marker_id snooze_until; do
 				if [ -z "$state_value" ]; then
 					continue
 				fi
@@ -1334,6 +1350,10 @@ print_list() {
 				json_value "$reason_value"
 				printf ',"updated_at":'
 				json_value "$updated_at_value"
+				printf ',"marker_id":'
+				json_value "$marker_id"
+				printf ',"snooze_until":'
+				json_value "$snooze_until"
 				printf '}'
 			done
 			printf ']\n'
@@ -1341,17 +1361,36 @@ print_list() {
 	esac
 }
 
+# Wake and failed timer setup both restore only the original snooze.
+resume_marker() {
+	resume_guard="#{&&:$1,#{==:#{@agent_pane_snooze_until},$until_time}}"
+	resume_commands="$(history_commands "$target" resumed) ; display-message -p resumed"
+	resumed="$(tmux if-shell -F -t "$target" "$resume_guard" "$resume_commands")" || return 1
+	[ "$resumed" = resumed ] || return 0
+	recompute_window_summary || return 1
+	schedule_clear_if_viewed
+}
+
 # Inbox operations compare the selected generation inside tmux's command
 # queue. A replacement must survive even if it arrives during the picker.
 inbox_action() {
 	case "$selected_id" in ''|*[!0-9a-f]*) return 2 ;; esac
-	guard="#{&&:#{@agent_pane_attention},#{==:#{@agent_pane_attention_id},$selected_id}}"
+	marker_guard="#{&&:#{@agent_pane_attention},#{==:#{@agent_pane_attention_id},$selected_id}}"
+	guard="$marker_guard"
 	case "${1:-$state}" in
 		ack|permission-finished)
+			if [ "$state" = ack ] && [ -n "$expected_until" ]; then
+				# Zero means the picker selected an unsnoozed request.
+				expected_deadline="$expected_until"
+				[ "$expected_deadline" != 0 ] || expected_deadline=""
+				guard="#{&&:$guard,#{==:#{@agent_pane_snooze_until},$expected_deadline}}"
+			fi
 			commands="$(clear_marker_commands "${1:-ack} cleared")"
 			;;
 		snooze)
 			case "$minutes" in 5|15|30|60) ;; *) return 2 ;; esac
+			# Two pickers can hold the same marker. Only the first may snooze it.
+			guard="#{&&:$guard,#{==:#{@agent_pane_snooze_until},}}"
 			delay=$((minutes * 60))
 			until_time=$(($(date +%s) + delay))
 			commands="$(history_commands "$target" "snoozed $minutes minutes")"
@@ -1360,14 +1399,21 @@ inbox_action() {
 			;;
 		wake)
 			case "$until_time" in ''|*[!0-9]*) return 2 ;; esac
-			guard="#{&&:$guard,#{==:#{@agent_pane_snooze_until},$until_time}}"
-			commands="$(history_commands "$target" resumed)"
+			resume_marker "$marker_guard"
+			return $?
 			;;
 	esac
-	if [ "$state" = snooze ]; then
+	if [ "$state" = snooze ] || { [ "$state" = ack ] && [ -n "$expected_until" ]; }; then
 		cli="$(printf '%s' "$TMUX_ATTENTION_DIR/tmux-attention" | sed "s/'/'\\\\''/g")"
-		tmux if-shell -F -t "$target" "$guard" "$commands" \; \
-			run-shell -b "sleep $delay; '$cli' wake --target '$target' --marker-id '$selected_id' --until '$until_time'" || return 1
+		outcome="$(tmux if-shell -F -t "$target" "$guard" "$commands" 'display-message -p stale')" || return 1
+		if [ "$outcome" = stale ]; then
+			printf '%s\n' stale
+			return 0
+		fi
+		if [ "$state" = snooze ] && ! tmux run-shell -b "sleep $delay; '$cli' wake --target '$target' --marker-id '$selected_id' --until '$until_time'"; then
+			resume_marker "$marker_guard"
+			return 1
+		fi
 	else
 		tmux if-shell -F -t "$target" "$guard" "$commands" || return 1
 	fi
@@ -1377,6 +1423,7 @@ inbox_action() {
 selected_id=""
 minutes=""
 until_time=""
+expected_until=""
 state="input"
 state_set="false"
 target=""
@@ -1417,6 +1464,11 @@ while [ "$#" -gt 0 ]; do
 				exit 2
 			fi
 			shift
+			;;
+		--expect-until)
+			case "${2:-}" in ''|*[!0-9]*) exit 2 ;; esac
+			expected_until="$2"
+			shift 2
 			;;
 		--marker-id|--minutes|--until)
 			[ "$#" -ge 2 ] || exit 2

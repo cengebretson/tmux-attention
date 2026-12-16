@@ -25,14 +25,24 @@ To do the same from a script, read `marker_id` from `tmux-attention get --format
 and pass it to one of these commands.
 
 ```sh
-tmux-attention ack --target %12 --marker-id "$id"
+tmux-attention ack --target %12 --marker-id "$id" --expect-until 0
 tmux-attention snooze --target %12 --marker-id "$id" --minutes 15
 ```
 
+For a queued acknowledgement, pass `--expect-until 0` for a pending request
+or the original `snooze_until` timestamp for a reminder. tmux checks both
+the marker ID and deadline when clearing. A mismatch prints `stale` and
+leaves the request alone. Omitting the option checks only the marker ID.
+
 Acknowledging clears the selected marker. Snoozing hides it from the window
 and pending queue for 5, 15, 30, or 60 minutes. The pane keeps the marker,
-and JSON reports its `snooze_until` Unix timestamp. A replacement is visible
-immediately. A stale action leaves the replacement alone. Recent shows the
+and JSON reports its `snooze_until` Unix timestamp. The first snooze wins.
+A repeated snooze or one targeting a replaced marker prints `stale` and
+leaves the deadline unchanged. Resume before choosing another duration.
+If scheduling the wake timer fails, the command returns an error and restores
+the pending request. When a reminder resumes in a pane you are viewing,
+the configured clear-on-view delay starts again for eligible states.
+A replacement is visible immediately. A stale action leaves the replacement alone. Recent shows the
 last cleared marker per open pane and resets with pane ownership.
 
 ## Requirements
@@ -359,12 +369,16 @@ a marker that looks live. Ownership is an optional guard against that:
 tmux-attention claim --owner "$AGENT_ID" --target %12
 TMUX_ATTENTION_OWNER="$AGENT_ID" claude   # or --owner on each call
 
-tmux-attention disown --target %12
+tmux-attention disown --owner "$AGENT_ID" --target %12
 ```
 
-`claim` also clears any marker the pane inherited, so a new agent never starts
-wearing the previous occupant's state. A write whose id disagrees with the
-pane's is refused; one that matches is recorded as verified.
+`claim` and `disown` clear the previous turn, project, activity and summary.
+`claim` also clears inherited markers and snoozes. `disown` keeps the marker
+and its snooze deadline, and removes verification. Pass the launcher's owner
+ID on exit so a late exit cannot release another agent's claim. You can still
+run `disown` manually without an owner ID to release the current claim.
+A write whose ID disagrees with the pane's is refused. A matching write is
+recorded as verified.
 
 Only a **mismatch** refuses. A caller presenting no id still writes — recorded
 unverified — so ad-hoc panes and manual `tmux-attention clear` are unaffected.
@@ -401,11 +415,11 @@ replace your function and silently drop whatever it did. Compose instead:
 ```fish
 function claude --wraps=claude
     set -l owner (tmux_attention_claim claude)
-    test -n "$owner"; and set -x TMUX_ATTENTION_OWNER $owner
+    test -n "$owner"; and set -fx TMUX_ATTENTION_OWNER $owner
     # ... whatever else your wrapper does ...
     command claude $argv
     set -l st $status
-    tmux_attention_disown
+    test -n "$owner"; and tmux_attention_disown
     return $st
 end
 ```
@@ -420,6 +434,10 @@ tmux-attention get --target %12
 tmux-attention get --target %12 --format json
 tmux-attention list --session work --format json
 ```
+
+Both JSON commands include `marker_id` and `snooze_until`. The list includes
+snoozed requests. A non-null `snooze_until` is a Unix timestamp in seconds,
+encoded as a string. Filter for `snooze_until == null` to skip snoozed requests.
 
 External event systems can use a small adapter command:
 

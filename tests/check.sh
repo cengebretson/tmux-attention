@@ -92,6 +92,7 @@ wait_for_window_option() {
 
 cat >"$TMP_BIN/tmux" <<EOF
 #!/bin/sh
+if [ "\${FAIL_WAKE_TIMER:-}" = 1 ] && [ "\$1" = run-shell ] && [ "\$2" = -b ]; then exit 1; fi
 exec "$REAL_TMUX" -S "$SOCKET_PATH" "\$@"
 EOF
 chmod +x "$TMP_BIN/tmux"
@@ -278,6 +279,16 @@ tmux_test select-window -t "$mirror:0"
 sleep 2
 assert_eq "" "$(tmux_test show-option -pqv -t "$pane" @agent_pane_attention)" "viewed review clears after the delay"
 assert_contains "view timer cleared  review" "$("$marker_cli" why --target "$pane")" "history explains automatic clear"
+tmux_test set-option -g @tmux_attention_clear_delay 60
+"$marker_cli" review --target "$pane"
+id="$(tmux_test show-option -pqv -t "$pane" @agent_pane_attention_id)"
+"$marker_cli" snooze --target "$pane" --marker-id "$id" --minutes 5
+deadline="$(tmux_test show-option -pqv -t "$pane" @agent_pane_snooze_until)"
+assert_contains "\"marker_id\":\"$id\",\"snooze_until\":\"$deadline\"" "$("$marker_cli" list --format json)" "list identifies snoozed requests"
+tmux_test set-option -g @tmux_attention_clear_delay 1
+"$marker_cli" wake --target "$pane" --marker-id "$id" --until "$deadline"
+assert_eq "" "$(wait_for_window_option "$pane" @agent_attention "")" "resumed review clears while pane stays visible"
+assert_eq "" "$(tmux_test show-option -pqv -t "$pane" @agent_pane_attention)" "resumed marker cleared at pane level"
 tmux_test detach-client -s "$mirror"
 wait "$client_pid" || true
 exec 9>&-
@@ -1129,9 +1140,20 @@ deadline="$(tmux_test show-option -pqv -t "$owner_pane" @agent_pane_snooze_until
 assert_eq "0" "$(tmux_test show-option -wqv -t "$owner_pane" @agent_attention_count)" "snoozed requests are excluded from the window count"
 assert_contains "\"marker_id\":\"$id\"" "$("$marker_cli" get --target "$owner_pane" --format json)" "get exposes selected generation"
 [ "$deadline" -gt "$(date +%s)" ] || fail "missing snooze deadline"
+assert_eq stale "$("$marker_cli" snooze --target "$owner_pane" --marker-id "$id" --minutes 60)" "second snooze reports conflict"
+assert_eq "$deadline" "$(tmux_test show-option -pqv -t "$owner_pane" @agent_pane_snooze_until)" "second snooze preserves the original deadline"
 assert_eq "" "$(tmux_test show-window-option -t "$owner_pane" -v @agent_attention)" "snoozed marker is hidden"
+assert_eq stale "$("$marker_cli" ack --target "$owner_pane" --marker-id "$id" --expect-until 0)" "pending ack cannot erase a new snooze"
+assert_eq stale "$("$marker_cli" ack --target "$owner_pane" --marker-id "$id" --expect-until "$((deadline + 1))")" "ack rejects a changed snooze deadline"
+assert_eq "$deadline" "$(tmux_test show-option -pqv -t "$owner_pane" @agent_pane_snooze_until)" "stale acknowledgements preserve the deadline"
 "$marker_cli" wake --target "$owner_pane" --marker-id "$id" --until "$deadline"
+assert_eq stale "$("$marker_cli" ack --target "$owner_pane" --marker-id "$id" --expect-until "$deadline")" "snoozed ack cannot clear a resumed marker"
 assert_eq input "$(tmux_test show-window-option -t "$owner_pane" -v @agent_attention)" "wake restores pending marker"
+if FAIL_WAKE_TIMER=1 "$marker_cli" snooze --target "$owner_pane" --marker-id "$id" --minutes 15; then
+	fail "snooze succeeded without a wake timer"
+fi
+assert_eq "" "$(tmux_test show-option -pqv -t "$owner_pane" @agent_pane_snooze_until)" "failed wake timer restores pending request"
+assert_eq input "$(tmux_test show-window-option -t "$owner_pane" -v @agent_attention)" "failed wake timer preserves window alert"
 "$marker_cli" snooze --target "$owner_pane" --marker-id "$id" --minutes 15
 "$marker_cli" review --target "$owner_pane" --reason replacement
 "$marker_cli" ack --target "$owner_pane" --marker-id "$id"
@@ -1142,6 +1164,34 @@ assert_eq "" "$("$marker_cli" get --target "$owner_pane")" "ack clears selected 
 assert_contains replacement "$(tmux_test show-option -pqv -t "$owner_pane" @agent_last_clear)" "receipt records the cleared reason"
 "$marker_cli" disown --target "$owner_pane"
 assert_eq "" "$(tmux_test show-option -pqv -t "$owner_pane" @agent_last_clear)" "recent clears do not cross owners"
+
+"$marker_cli" claim --owner previous --target "$owner_pane"
+"$marker_cli" turn-start --project OLD-1 --target "$owner_pane"
+"$marker_cli" activity --target "$owner_pane" rebasing
+"$marker_cli" summary set previous task --target "$owner_pane"
+"$marker_cli" claim --owner current --target "$owner_pane"
+context_format='#{@agent_pane_context_active}|#{@agent_pane_context_project}|#{@agent_pane_activity}|#{@agent_pane_summary}'
+assert_eq '|||' "$(tmux_test display-message -pt "$owner_pane" "$context_format")" "claim drops the previous task and active turn"
+"$marker_cli" turn-active --project NEW-2 --target "$owner_pane" --owner current
+"$marker_cli" summary set current task --target "$owner_pane"
+if TMUX_ATTENTION_OWNER=previous "$marker_cli" disown --target "$owner_pane" 2>/dev/null; then
+	fail "late exit released the new owner"
+fi
+assert_eq current "$(tmux_test show-option -pqv -t "$owner_pane" @agent_pane_owner)" "late exit preserves the new owner"
+assert_eq '1|NEW-2||current task' "$(tmux_test display-message -pt "$owner_pane" "$context_format")" "late exit preserves the new turn"
+"$marker_cli" review --owner current --target "$owner_pane"
+id="$(tmux_test show-option -pqv -t "$owner_pane" @agent_pane_attention_id)"
+"$marker_cli" snooze --target "$owner_pane" --marker-id "$id" --minutes 5
+deadline="$(tmux_test show-option -pqv -t "$owner_pane" @agent_pane_snooze_until)"
+"$marker_cli" disown --owner current --target "$owner_pane"
+assert_eq '|||' "$(tmux_test display-message -pt "$owner_pane" "$context_format")" "disown clears active context"
+assert_eq "$deadline" "$(tmux_test show-option -pqv -t "$owner_pane" @agent_pane_snooze_until)" "disown preserves the snooze deadline"
+"$marker_cli" wake --target "$owner_pane" --marker-id "$id" --until "$deadline"
+assert_eq review "$(tmux_test show-window-option -t "$owner_pane" -v @agent_attention)" "original wake still works after disown"
+"$marker_cli" snooze --target "$owner_pane" --marker-id "$id" --minutes 5
+deadline="$(tmux_test show-option -pqv -t "$owner_pane" @agent_pane_snooze_until)"
+"$marker_cli" ack --target "$owner_pane" --marker-id "$id" --expect-until "$deadline"
+assert_eq "" "$("$marker_cli" get --target "$owner_pane")" "ack accepts the exact snoozed deadline"
 
 claim_rc=0
 "$ROOT_DIR/scripts/tmux-attention" claim --target "$owner_pane" >/dev/null 2>&1 || claim_rc=$?
@@ -1158,6 +1208,7 @@ init_bash="$("$ROOT_DIR/scripts/tmux-attention" shell-init bash claude codex)"
 assert_contains "tmux_attention_claim()" "$init_bash" "bash init defines the claim helper"
 assert_contains "claude()" "$init_bash" "bash init wraps each named command"
 assert_contains "codex()" "$init_bash" "bash init wraps every named command"
+assert_contains "TMUX_ATTENTION_OWNER=\"\$_tao\" tmux_attention_disown" "$init_bash" "Bash wrapper releases only its own claim"
 
 # Helpers without wrappers is the path for anyone who already wraps the command
 # themselves; emitting a wrapper anyway would silently replace theirs.
