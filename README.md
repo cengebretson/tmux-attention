@@ -121,9 +121,11 @@ Put overrides before TPM loads the plugin in your main tmux config.
 ```tmux
 set -g @tmux_attention_icon_input "󱐋"
 set -g @tmux_attention_icon_blocked ""
-set -g @tmux_attention_icon_review "󰛨"
+set -g @tmux_attention_icon_review "󰈈"
 set -g @tmux_attention_icon_done ""
-set -g @tmux_attention_icon_working "󰚩"
+set -g @tmux_attention_icon_idle "○"
+set -g @tmux_attention_icon_snoozed "󰒲"
+set -g @tmux_attention_icon_working "✦"
 set -g @tmux_attention_clear_delay "4"
 set -g @tmux_attention_clear_on_view "on"
 # Optional: keep input and blocked markers until cleared explicitly or by a hook.
@@ -138,6 +140,15 @@ By default all four states can clear on view. Set `@tmux_attention_clear_states`
 to a space-separated list to choose which ones expire. Returning to a pane starts a fresh delay. At the end of the delay,
 the same marker must still be present and an attached client must still have
 that pane active. This also works when the client is viewing a grouped session.
+
+To keep Input and Blocked visible when jumping between panes with Orbit,
+use the following settings before loading the plugin. Acknowledging a request
+or starting a new turn can still clear it.
+
+```tmux
+set -g @tmux_attention_clear_states "review done"
+set -g @tmux_attention_clear_delay 4
+```
 
 Catppuccin example:
 
@@ -156,10 +167,11 @@ accepted and ignored.
 # status line every 100ms only while a spinner is visible, so idle windows cost
 # nothing, but each tick is a redraw on every attached client.
 set -g @tmux_attention_working_animation "on"
-set -g @tmux_attention_working_frames "⠋,⠙,⠹,⠸,⠼,⠴,⠦,⠧,⠇,⠏"
+set -g @tmux_attention_working_frames "✧,✦,✶,✦"
 set -g @tmux_attention_working_frame_ticks "1" # 100ms per frame
-# Or use the built-in robot that idles, smiles, glances around and gets excited
-# (Nerd Fonts 3 robot glyphs). It ignores the frames and ticks above.
+# The robot spends most of its 10-second loop thinking, then briefly
+# looks puzzled, concentrates, smiles and gets excited.
+# It needs Nerd Fonts 3 and ignores the custom frames and ticks above.
 set -g @tmux_attention_working_style "robot" # spinner (default) or robot
 
 # Blink the input icon while a window waits on you (5 ticks on, 3 off).
@@ -722,7 +734,7 @@ ln -s ~/.config/tmux/plugins/tmux-attention/scripts/tmux-attention ~/.local/bin/
 |-------|--------------|--------------|
 | `input` | `󱐋` | Agent needs user input |
 | `blocked` | `` | Agent is blocked or hit an error requiring intervention |
-| `review` | `󰛨` | Agent has output ready for review |
+| `review` | `󰈈` | Agent has output ready for review |
 | `done` | `` | Agent finished a task |
 | `clear` | none | Clear the marker |
 

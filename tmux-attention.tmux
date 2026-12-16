@@ -23,9 +23,11 @@ set_default_option() {
 
 set_default_option "@tmux_attention_icon_input" "󱐋"
 set_default_option "@tmux_attention_icon_blocked" ""
-set_default_option "@tmux_attention_icon_review" "󰛨"
+set_default_option "@tmux_attention_icon_review" "󰈈"
 set_default_option "@tmux_attention_icon_done" ""
-set_default_option "@tmux_attention_icon_working" "󰚩"
+set_default_option "@tmux_attention_icon_idle" "○"
+set_default_option "@tmux_attention_icon_snoozed" "󰒲"
+set_default_option "@tmux_attention_icon_working" "✦"
 set_default_option "@tmux_attention_clear_delay" "4"
 set_default_option "@tmux_attention_clear_on_view" "on"
 set_default_option "@tmux_attention_clear_states" "input blocked review done"
@@ -43,7 +45,7 @@ set_default_option "@tmux_attention_working_animation" "off"
 # @tmux_attention_working_frame_ticks, "robot" is a built-in Nerd Font robot
 # that idles, smiles, glances sideways and gets excited on a ~8s loop.
 set_default_option "@tmux_attention_working_style" "spinner"
-set_default_option "@tmux_attention_working_frames" "⠋,⠙,⠹,⠸,⠼,⠴,⠦,⠧,⠇,⠏"
+set_default_option "@tmux_attention_working_frames" "✧,✦,✶,✦"
 set_default_option "@tmux_attention_working_frame_ticks" "1"
 # Input blink (tmux 3.8): the input icon blinks while a window waits on you,
 # on for @tmux_attention_input_on_ticks and off for @tmux_attention_input_off_ticks
@@ -54,11 +56,10 @@ set_default_option "@tmux_attention_input_on_ticks" "5"
 set_default_option "@tmux_attention_input_off_ticks" "3"
 
 # robot_frames prints the built-in robot animation: one frame per 200ms tick,
-# repeated to set how long each face is held. Faces are nf-md-robot (rest),
-# robot_happy, robot_confused (glance) and
-# robot_excited, all in Nerd Fonts 3.
+# Hold the neutral face between short expressions. The loop wraps back
+# to thinking after the excited face. All glyphs are from Nerd Fonts 3.
 robot_frames() {
-	local rest='󰚩' happy='󱜙' glance='󱚟' excited='󱚣'
+	local rest='󰚩' happy='󱜙' glance='󱚟' focused='󱚝' excited='󱚣'
 	local -a frames=()
 	add_frames() {
 		local face="$1" count="$2" i
@@ -66,13 +67,13 @@ robot_frames() {
 			frames+=("$face")
 		done
 	}
+	add_frames "$rest" 14
+	add_frames "$glance" 5
+	add_frames "$rest" 10
+	add_frames "$focused" 3
 	add_frames "$rest" 10
 	add_frames "$happy" 5
-	add_frames "$rest" 10
-	add_frames "$glance" 4
-	add_frames "$rest" 3
 	add_frames "$excited" 3
-	add_frames "$rest" 4
 	local IFS=,
 	printf '%s' "${frames[*]}"
 }
@@ -132,7 +133,7 @@ if [ "$supports_38" = 1 ]; then
 		'' | *[!0-9]*) working_ticks=1 ;;
 	esac
 	queue_tmux set-option -gq "@tmux_attention_working_spinner" \
-		"#{A/${working_ticks}:${working_frames:-⠋,⠙,⠹,⠸,⠼,⠴,⠦,⠧,⠇,⠏}}"
+		"#{A/${working_ticks}:${working_frames:-✧,✦,✶,✦}}"
 else
 	queue_tmux set-option -gq "@tmux_attention_working_spinner" "#{@tmux_attention_icon_working}"
 fi

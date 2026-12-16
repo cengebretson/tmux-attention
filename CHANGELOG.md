@@ -6,6 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Give the optional working robot a ten-second loop with longer thinking pauses and four brief expressions.
+
+- Use a star for working, a lightning bolt for input and an eye for review. Share idle and snoozed icons through tmux-attention.
+
 ### Added
 
 - Show the pane location and agent in history and group consecutive matching requests in compact previews.

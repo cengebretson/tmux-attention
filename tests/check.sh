@@ -667,7 +667,7 @@ tmux_test set-window-option -t "$pane" @agent_attention ''
 tmux_test set-window-option -t "$pane" @agent_context_active ''
 assert_eq "" "$(tmux_test display-message -p -t "$pane" '#{E:@tmux_attention_tab_icon}')" "tab icon is empty without attention or active agent"
 tmux_test set-window-option -t "$pane" @agent_context_active '1'
-assert_eq "󰚩" "$(tmux_test display-message -p -t "$pane" '#{E:@tmux_attention_tab_icon}')" "tab icon renders working agent"
+assert_eq "✦" "$(tmux_test display-message -p -t "$pane" '#{E:@tmux_attention_tab_icon}')" "tab icon renders working agent"
 tmux_test set-window-option -t "$pane" @agent_attention blocked
 assert_eq "" "$(tmux_test display-message -p -t "$pane" '#{E:@tmux_attention_tab_icon}')" "attention icon takes precedence over working agent"
 tmux_test set-window-option -t "$pane" @agent_attention ''
@@ -1185,6 +1185,9 @@ if [ "$tmux_major" -gt 3 ] || { [ "$tmux_major" -eq 3 ] && [ "$tmux_minor" -ge 8
 	assert_contains "#{A/2:󰚩," "$robot_spinner" "robot style starts on the resting robot at 200ms per frame"
 	assert_not_contains "󱙺" "$robot_spinner" "robot style leaves out the inverted outline robot"
 	assert_contains "󱚟" "$robot_spinner" "robot style glances with the confused robot"
+	assert_contains "󱚟,󰚩,󰚩" "$robot_spinner" "robot returns to thinking after the glance"
+	assert_contains "󰚩,󱚝,󱚝,󱚝,󰚩" "$robot_spinner" "robot concentrates briefly between thinking pauses"
+	assert_contains "󱜙,󱚣,󱚣,󱚣}" "$robot_spinner" "robot finishes with a smile and excitement"
 	tmux_test set-option -gq @tmux_attention_working_style spinner
 	"$ROOT_DIR/tmux-attention.tmux"
 	assert_eq "#{A/2:a,b}" "$(tmux_test show-option -gqv @tmux_attention_working_spinner)" \
