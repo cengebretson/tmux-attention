@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.24.1] - 2026-12-17
+
 - Check for visible approval choices in Codex panes before raising a delayed input alert. Clear the matching bolt after approval even while the command is running.
 
 ## [0.24.0] - 2026-12-16
@@ -534,7 +536,8 @@ who can run tmux can set the option too.
   server and a GitHub Actions CI workflow running ShellCheck and the tests.
 - Documentation: `README.md` and `docs/hooks.md`.
 
-[Unreleased]: https://github.com/cengebretson/tmux-attention/compare/v0.24.0...HEAD
+[Unreleased]: https://github.com/cengebretson/tmux-attention/compare/v0.24.1...HEAD
+[0.24.1]: https://github.com/cengebretson/tmux-attention/compare/v0.24.0...v0.24.1
 [0.24.0]: https://github.com/cengebretson/tmux-attention/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/cengebretson/tmux-attention/compare/v0.22.1...v0.23.0
 [0.22.1]: https://github.com/cengebretson/tmux-attention/compare/v0.22.0...v0.22.1
