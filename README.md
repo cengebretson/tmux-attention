@@ -524,6 +524,13 @@ something else. Two optional suffixes refine a **derived** label (an explicit
 | `@tmux_attention_dirty_marker` | `*` | Appended when the tree has uncommitted changes. Set to `off` to disable, or to any string to change the glyph. |
 | `@tmux_attention_worktree_hint` | off | Set `on` to append `@<worktree-dir>` inside a linked worktree, so two worktrees on branches sharing a ticket are distinguishable. Keyed on "is this a linked worktree" rather than a cross-window collision scan, because a scan's result depends on the order windows refresh and the labels would flap. |
 
+Set `@tmux_attention_git_state` to `on` to expose `@agent_context_git_state`
+on window refresh. The default is off. The value is `conflict`, `modified`
+(unstaged tracked changes), `staged`, or empty, in that priority order.
+The check follows the pane supplying the displayed project and skips untracked
+files and submodules. Set `@tmux_attention_dirty_marker` to `off` when using
+the separate state in a theme to avoid duplicating the marker.
+
 The worktree hint is deliberately not cached on the pane path, because
 `git checkout` changes the branch without changing the directory.
 

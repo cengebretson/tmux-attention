@@ -459,6 +459,25 @@ tmux_test set-option -g @tmux_attention_dirty_marker "off"
 "$ROOT_DIR/scripts/tmux-attention" refresh --target "$idle_pane"
 assert_eq "FLYWL-4242 · idle-label" "$(tmux_test show-window-option -t "$idle_pane" -v @agent_context_idle_project)" "dirty marker can be turned off"
 
+check_git_state() {
+	"$ROOT_DIR/scripts/tmux-attention" refresh --target "$idle_pane"
+	assert_eq "$1" "$(tmux_test show-window-option -t "$idle_pane" -v @agent_context_git_state)" "$2"
+}
+check_git_state "" "separate git state defaults off"
+tmux_test set-option -g @tmux_attention_git_state on
+check_git_state modified "unstaged tracked change"
+git -C "$idle_repo" add tracked.txt
+check_git_state staged "index-only change"
+printf 'more\n' >>"$idle_repo/tracked.txt"
+check_git_state modified "unstaged wins over staged"
+blob="$(git -C "$idle_repo" rev-parse HEAD:tracked.txt)"
+printf '100644 %s 2\tconflict.txt\n100644 %s 3\tconflict.txt\n' "$blob" "$blob" | git -C "$idle_repo" update-index --index-info
+check_git_state conflict "unmerged paths win over edits"
+git -C "$idle_repo" update-index --force-remove -- conflict.txt
+git -C "$idle_repo" restore --staged -- tracked.txt
+tmux_test set-option -g @tmux_attention_git_state off
+check_git_state "" "disabling separate git state clears previous values"
+
 tmux_test set-option -g @tmux_attention_dirty_marker "~"
 "$ROOT_DIR/scripts/tmux-attention" refresh --target "$idle_pane"
 assert_eq "FLYWL-4242~ · idle-label" "$(tmux_test show-window-option -t "$idle_pane" -v @agent_context_idle_project)" "dirty marker is configurable"
@@ -467,6 +486,10 @@ tmux_test set-option -g @tmux_attention_dirty_marker "off"
 (cd "$idle_repo" && git checkout -q -- tracked.txt) >/dev/null 2>&1
 "$ROOT_DIR/scripts/tmux-attention" refresh --target "$idle_pane"
 assert_eq "FLYWL-4242 · idle-label" "$(tmux_test show-window-option -t "$idle_pane" -v @agent_context_idle_project)" "clean tree drops the marker"
+
+tmux_test set-option -g @tmux_attention_git_state on
+check_git_state "" "clean tracked files have no Git badge"
+tmux_test set-option -g @tmux_attention_git_state off
 
 # Worktree hint is opt-in and off by default.
 wt_path="$TMP_BIN/wt-FLYWL-4242-second"

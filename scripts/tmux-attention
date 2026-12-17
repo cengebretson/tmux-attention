@@ -679,7 +679,9 @@ EOF
 	# this summary, so it tracks branch and directory changes as soon as the window is
 	# focused again. Falls back inside `derive_project_details` to the repo name, then the
 	# directory name, so it is never empty for a real pane.
-	idle_fields="$(tmux display-message -p -t "$window_id" "#{pane_current_path}${tab}#{@agent_pane_context_override}${tab}#{@agent_pane_context_slug}${tab}#{@agent_pane_summary}" 2>/dev/null || printf '')"
+	idle_fields="$(tmux display-message -p -t "$window_id" "#{@tmux_attention_git_state}${tab}#{pane_current_path}${tab}#{@agent_pane_context_override}${tab}#{@agent_pane_context_slug}${tab}#{@agent_pane_summary}" 2>/dev/null || printf '')"
+	git_state_enabled="${idle_fields%%"$tab"*}"
+	idle_fields="${idle_fields#*"$tab"}"
 	idle_path="${idle_fields%%"$tab"*}"
 	idle_rest="${idle_fields#*"$tab"}"
 	idle_override="${idle_rest%%"$tab"*}"
@@ -700,6 +702,15 @@ EOF
 		idle_project="$(printf '%s\n' "$idle_details" | sed -n '1p')"
 		idle_specific="$(printf '%s\n' "$idle_details" | sed -n '2p')"
 		idle_tab_project="$(printf '%s\n' "$idle_details" | sed -n '3p')"
+	fi
+	# Follow the pane that supplied the visible project, including in split windows.
+	context_git_state=""
+	if [ "$git_state_enabled" = on ]; then
+		git_path="$idle_path"
+		if [ -n "$context_pane" ]; then
+			git_path="$(tmux display-message -p -t "$context_pane" '#{pane_current_path}' 2>/dev/null || printf '')"
+		fi
+		[ -z "$git_path" ] || context_git_state="$(git_state_for "$git_path")"
 	fi
 	context_pr=""
 	[ -n "$idle_path" ] && context_pr="$(pr_status_for "$idle_path" "$window_id")"
@@ -730,6 +741,7 @@ EOF
 		set-window-option -q -t "$window_id" @agent_context_idle_tab_project "$idle_tab_project" \; \
 		set-window-option -q -t "$window_id" @agent_context_idle_specific "$idle_specific" \; \
 		set-window-option -q -t "$window_id" @agent_context_activity "$context_activity" \; \
+		set-window-option -q -t "$window_id" @agent_context_git_state "$context_git_state" \; \
 		set-window-option -q -t "$window_id" @agent_context_pr "$context_pr" \; \
 		set-window-option -q -t "$window_id" @agent_context_summary "$context_summary"
 }
@@ -778,6 +790,18 @@ read_worktree_context() {
 	esac
 
 	printf '%s\n%s\n' "$metadata_project" "$metadata_slug"
+}
+
+# Read only tracked paths. A partially staged checkout still needs attention.
+git_state_for() {
+	git --no-optional-locks -C "$1" status --porcelain=v1 -uno --ignore-submodules=all 2>/dev/null |
+		awk '
+			/^(DD|AU|UD|UA|DU|AA|UU) / { state = "conflict"; next }
+			state == "conflict" { next }
+			substr($0, 2, 1) != " " { state = "modified"; next }
+			!state && substr($0, 1, 1) != " " { state = "staged" }
+			END { print state }
+		'
 }
 
 derive_project_details() {

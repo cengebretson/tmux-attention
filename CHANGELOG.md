@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Expose an optional window Git state for themes that display modified, staged and conflicted projects separately from the project label.
+
 ## [0.22.1] - 2026-12-16
 
 ### Fixed
