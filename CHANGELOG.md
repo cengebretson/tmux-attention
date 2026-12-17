@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-16
+
 ### Changed
 
 - Select one set of icons and animation frames with `@tmux_attention_icon_set`. Auto detects Orbit Symbols 3.0 on the server and falls back to Unicode. Use `orbit` or `unicode` for an explicit choice.
@@ -530,7 +532,8 @@ who can run tmux can set the option too.
   server and a GitHub Actions CI workflow running ShellCheck and the tests.
 - Documentation: `README.md` and `docs/hooks.md`.
 
-[Unreleased]: https://github.com/cengebretson/tmux-attention/compare/v0.23.0...HEAD
+[Unreleased]: https://github.com/cengebretson/tmux-attention/compare/v0.24.0...HEAD
+[0.24.0]: https://github.com/cengebretson/tmux-attention/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/cengebretson/tmux-attention/compare/v0.22.1...v0.23.0
 [0.22.1]: https://github.com/cengebretson/tmux-attention/compare/v0.22.0...v0.22.1
 [0.22.0]: https://github.com/cengebretson/tmux-attention/compare/v0.21.0...v0.22.0
