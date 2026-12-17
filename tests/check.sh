@@ -117,6 +117,41 @@ pass "scripts/setup has valid sh syntax"
 bash -n "$ROOT_DIR/tmux-attention.tmux"
 pass "tmux-attention.tmux has valid bash syntax"
 
+# Exercise fresh detection, forced modes and migration on one running server.
+load_icons() {
+	HOME="$TMP_BIN/icon-home" XDG_DATA_HOME="$TMP_BIN/icon-data" "$ROOT_DIR/tmux-attention.tmux"
+}
+icons() {
+	tmux_test display-message -p '#{@tmux_attention_icon_input}#{@tmux_attention_icon_blocked}#{@tmux_attention_icon_review}#{@tmux_attention_icon_done}#{@tmux_attention_icon_idle}#{@tmux_attention_icon_snoozed}#{@tmux_attention_icon_working}#{@tmux_attention_icon_pinned}'
+}
+orbit_icons='󵄖󵄗󵄘󵄙󵄚󵄛󵄀󵄜'
+unicode_icons='ϟ▲◎✓○z✦★'
+tmux_test set-option -g @tmux_attention_icon_blocked ""
+load_icons
+assert_eq auto "$(tmux_test show-option -gqv @tmux_attention_icon_set)" "automatic icon selection by default"
+tmux_test set-option -g @tmux_attention_icon_set orbit
+load_icons
+assert_eq "$orbit_icons" "$(icons)" "remote Orbit override replaces all eight icons"
+assert_contains '󵅐,󵅑' "$(tmux_test show-option -gqv @tmux_attention_working_frames)" "Orbit uses Visor frames"
+for font_dir in "$TMP_BIN/icon-home/Library/Fonts" "$TMP_BIN/icon-data/fonts"; do
+	mkdir -p "$font_dir"
+	touch "$font_dir/OrbitSymbols3-Regular.ttf"
+done
+tmux_test set-option -g @tmux_attention_icon_set unicode
+load_icons
+assert_eq "$unicode_icons" "$(icons)" "Unicode override with Orbit installed"
+assert_eq '✧,✦,✶,✦' "$(tmux_test show-option -gqv @tmux_attention_working_frames)" "Unicode restores portable frames"
+tmux_test set-option -g @tmux_attention_icon_set auto
+load_icons
+assert_eq "$orbit_icons" "$(icons)" "auto detects the installed font"
+assert_contains '󵄖' "$(tmux_test display-message -p '#{E:@tmux_attention_icon_input}')" "Orbit input icon resolves"
+mv "$TMP_BIN/icon-home" "$TMP_BIN/saved-icon-home"
+mv "$TMP_BIN/icon-data" "$TMP_BIN/saved-icon-data"
+load_icons
+if [ "$(tmux_test show-option -gqv @tmux_attention_icon_set_resolved)" = unicode ]; then
+	assert_eq "$unicode_icons" "$(icons)" "auto falls back after removing the user font"
+fi
+tmux_test set-option -g @tmux_attention_icon_set unicode
 "$ROOT_DIR/tmux-attention.tmux"
 
 assert_eq "4" "$(tmux_test show-option -gqv @tmux_attention_clear_delay)" "default clear delay is set"
@@ -756,7 +791,7 @@ assert_eq "" "$(tmux_test display-message -p -t "$pane" '#{E:@tmux_attention_tab
 tmux_test set-window-option -t "$pane" @agent_context_active '1'
 assert_eq "✦" "$(tmux_test display-message -p -t "$pane" '#{E:@tmux_attention_tab_icon}')" "tab icon renders working agent"
 tmux_test set-window-option -t "$pane" @agent_attention blocked
-assert_eq "" "$(tmux_test display-message -p -t "$pane" '#{E:@tmux_attention_tab_icon}')" "attention icon takes precedence over working agent"
+assert_eq "▲" "$(tmux_test display-message -p -t "$pane" '#{E:@tmux_attention_tab_icon}')" "attention icon takes precedence over working agent"
 tmux_test set-window-option -t "$pane" @agent_attention ''
 tmux_test set-window-option -t "$pane" @agent_context_active ''
 
@@ -1316,13 +1351,11 @@ if [ "$tmux_major" -gt 3 ] || { [ "$tmux_major" -eq 3 ] && [ "$tmux_minor" -ge 8
 		"working spinner follows the configured frames and ticks on reload"
 	tmux_test set-option -gq @tmux_attention_working_style robot
 	"$ROOT_DIR/tmux-attention.tmux"
-	robot_spinner="$(tmux_test show-option -gqv @tmux_attention_working_spinner)"
-	assert_contains "#{A/2:󰚩," "$robot_spinner" "robot style starts on the resting robot at 200ms per frame"
-	assert_not_contains "󱙺" "$robot_spinner" "robot style leaves out the inverted outline robot"
-	assert_contains "󱚟" "$robot_spinner" "robot style glances with the confused robot"
-	assert_contains "󱚟,󰚩,󰚩" "$robot_spinner" "robot returns to thinking after the glance"
-	assert_contains "󰚩,󱚝,󱚝,󱚝,󰚩" "$robot_spinner" "robot concentrates briefly between thinking pauses"
-	assert_contains "󱜙,󱚣,󱚣,󱚣}" "$robot_spinner" "robot finishes with a smile and excitement"
+	assert_eq "#{A/2:✧,✦,✶,✦}" "$(tmux_test show-option -gqv @tmux_attention_working_spinner)" "robot falls back to Unicode without Orbit"
+	tmux_test set-option -g @tmux_attention_icon_set orbit
+	"$ROOT_DIR/tmux-attention.tmux"
+	assert_contains "#{A/2:󵅐,󵅑," "$(tmux_test show-option -gqv @tmux_attention_working_spinner)" "robot uses Visor with Orbit"
+	tmux_test set-option -g @tmux_attention_icon_set unicode
 	tmux_test set-option -gq @tmux_attention_working_style spinner
 	"$ROOT_DIR/tmux-attention.tmux"
 	assert_eq "#{A/2:a,b}" "$(tmux_test show-option -gqv @tmux_attention_working_spinner)" \

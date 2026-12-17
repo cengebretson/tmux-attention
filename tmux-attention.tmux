@@ -21,14 +21,50 @@ set_default_option() {
 	queue_tmux set-option -goq "$option" "$value"
 }
 
-set_default_option "@tmux_attention_icon_input" "󱐋"
-set_default_option "@tmux_attention_icon_blocked" ""
-set_default_option "@tmux_attention_icon_review" "󰈈"
-set_default_option "@tmux_attention_icon_done" ""
-set_default_option "@tmux_attention_icon_idle" "○"
-set_default_option "@tmux_attention_icon_snoozed" "󰒲"
-set_default_option "@tmux_attention_icon_working" "✦"
-set_default_option "@tmux_attention_icon_pinned" "★"
+# Detect the paths used by Orbit's installer on the tmux server. Remote
+# clients can force either set without installing Orbit on this machine.
+orbit_font_installed() {
+	local font=OrbitSymbols3-Regular.ttf
+	case "$(uname -s)" in
+		Darwin) [[ -f "$HOME/Library/Fonts/$font" || -f "/Library/Fonts/$font" ]] ;;
+		Linux) [[ -f "${XDG_DATA_HOME:-$HOME/.local/share}/fonts/$font" ||
+			-f "$HOME/.fonts/$font" || -f "/usr/local/share/fonts/$font" || -f "/usr/share/fonts/$font" ]] ;;
+		*) return 1 ;;
+	esac
+}
+
+set_default_option @tmux_attention_icon_set auto
+case "$(tmux show-option -gqv @tmux_attention_icon_set)" in
+	orbit) icon_set=orbit ;;
+	auto|'') if orbit_font_installed; then icon_set=orbit; else icon_set=unicode; fi ;;
+	*) icon_set=unicode ;;
+esac
+queue_tmux set-option -gq @tmux_attention_icon_set_resolved "$icon_set"
+
+# Read all current glyphs in one call. Replace shipped values on reload,
+# including the old Nerd Font defaults, and leave custom overrides alone.
+icon_names=(input blocked review "done" idle snoozed working pinned)
+unicode_icons=(ϟ ▲ ◎ ✓ ○ z ✦ ★)
+orbit_icons=(󵄖 󵄗 󵄘 󵄙 󵄚 󵄛 󵄀 󵄜)
+legacy_icons=(󱐋  󰈈  ○ 󰒲 ✦ ★)
+icon_format=''
+for name in "${icon_names[@]}"; do
+	icon_format+="#{@tmux_attention_icon_$name}"$'\n'
+done
+{
+	for i in "${!icon_names[@]}"; do
+		IFS= read -r icon || icon=''
+		name=${icon_names[i]}
+		case "$icon" in
+			''|"${unicode_icons[i]}"|"${orbit_icons[i]}"|"${legacy_icons[i]}")
+				if [[ $icon_set == orbit ]]; then icon=${orbit_icons[i]}; else icon=${unicode_icons[i]}; fi
+				queue_tmux set-option -gq "@tmux_attention_icon_$name" "$icon"
+				;;
+		esac
+		if [[ $name == input ]]; then input_icon=$icon; fi
+	done
+} <<< "$(tmux display-message -p "$icon_format")"
+
 set_default_option "@tmux_attention_permission_delay" "5"
 set_default_option "@tmux_attention_clear_delay" "4"
 set_default_option "@tmux_attention_clear_on_view" "on"
@@ -43,12 +79,18 @@ set_default_option "@tmux_attention_clear_states" "input blocked review done"
 # nothing; it is still a redraw per tick per client, which matters on slow
 # links such as a phone over mosh.
 set_default_option "@tmux_attention_working_animation" "off"
-# Style picks the frames: "spinner" uses @tmux_attention_working_frames and
-# @tmux_attention_working_frame_ticks, "robot" is a built-in Nerd Font robot
-# that idles, smiles, glances sideways and gets excited on a ~8s loop.
+# Orbit Symbols 3.0 Visor sequence. Keep this usable without an Orbit checkout.
+orbit_frames="󵅐,󵅑,󵅒,󵅓,󵅔,󵅕,󵅖,󵅗,󵄁,󵄀,󵄂,󵄂,󵄂,󵄀,󵄀,󵄃,󵄃,󵄃,󵄀,󵄀,󵄄,󵄄,󵄄,󵄄,󵄀,󵄀,󵄀,󵄅,󵄅,󵄅,󵅐,󵅑,󵅒,󵅓,󵅔,󵅕,󵅖,󵅗,󵄁,󵄀,󵄎,󵄎,󵄎,󵄀,󵄀,󵄀,󵄆,󵄆,󵄆,󵄆,󵄇,󵄇,󵄈,󵄈,󵄈,󵄀,󵄀,󵄉,󵄉,󵄀"
+unicode_frames="✧,✦,✶,✦"
 set_default_option "@tmux_attention_working_style" "spinner"
-set_default_option "@tmux_attention_working_frames" "✧,✦,✶,✦"
-set_default_option "@tmux_attention_working_frame_ticks" "1"
+working_frames="$(tmux show-option -gqv @tmux_attention_working_frames)"
+case "$working_frames" in
+	''|"$unicode_frames"|"$orbit_frames")
+		if [[ $icon_set == orbit ]]; then working_frames=$orbit_frames; else working_frames=$unicode_frames; fi
+		queue_tmux set-option -gq @tmux_attention_working_frames "$working_frames"
+		;;
+esac
+set_default_option "@tmux_attention_working_frame_ticks" "2"
 # Input blink (tmux 3.8): the input icon blinks while a window waits on you,
 # on for @tmux_attention_input_on_ticks and off for @tmux_attention_input_off_ticks
 # 100ms ticks, so "needs you" stands out from every other state. Static
@@ -57,28 +99,6 @@ set_default_option "@tmux_attention_input_animation" "off"
 set_default_option "@tmux_attention_input_on_ticks" "5"
 set_default_option "@tmux_attention_input_off_ticks" "3"
 
-# robot_frames prints the built-in robot animation: one frame per 200ms tick,
-# Hold the neutral face between short expressions. The loop wraps back
-# to thinking after the excited face. All glyphs are from Nerd Fonts 3.
-robot_frames() {
-	local rest='󰚩' happy='󱜙' glance='󱚟' focused='󱚝' excited='󱚣'
-	local -a frames=()
-	add_frames() {
-		local face="$1" count="$2" i
-		for ((i = 0; i < count; i++)); do
-			frames+=("$face")
-		done
-	}
-	add_frames "$rest" 14
-	add_frames "$glance" 5
-	add_frames "$rest" 10
-	add_frames "$focused" 3
-	add_frames "$rest" 10
-	add_frames "$happy" 5
-	add_frames "$excited" 3
-	local IFS=,
-	printf '%s' "${frames[*]}"
-}
 # Shell done: when an OSC 133 shell command (fish 4+, or any prompt that emits
 # OSC 133) runs at least this many seconds in a pane no agent owns, mark the
 # pane done on success or blocked on a non-zero exit.
@@ -126,29 +146,27 @@ set_default_option "@tmux_attention_tab_icon" "#{?#{==:#{@agent_attention},input
 # reload. Older servers have no A modifier and fall back to the static icon.
 if [ "$supports_38" = 1 ]; then
 	working_ticks="$(tmux show-option -gqv @tmux_attention_working_frame_ticks 2>/dev/null)"
-	working_frames="$(tmux show-option -gqv @tmux_attention_working_frames 2>/dev/null)"
 	if [ "$(tmux show-option -gqv @tmux_attention_working_style 2>/dev/null)" = robot ]; then
 		working_ticks=2
-		working_frames="$(robot_frames)"
+		if [[ $icon_set == orbit ]]; then working_frames=$orbit_frames; else working_frames=$unicode_frames; fi
 	fi
 	case "$working_ticks" in
-		'' | *[!0-9]*) working_ticks=1 ;;
+		'' | *[!0-9]*) working_ticks=2 ;;
 	esac
 	queue_tmux set-option -gq "@tmux_attention_working_spinner" \
-		"#{A/${working_ticks}:${working_frames:-✧,✦,✶,✦}}"
+		"#{A/${working_ticks}:$working_frames}"
 else
 	queue_tmux set-option -gq "@tmux_attention_working_spinner" "#{@tmux_attention_icon_working}"
 fi
 # The blink frames repeat the configured input icon, then a space of the same
 # width, so the tab text does not shift while it blinks.
 if [ "$supports_38" = 1 ]; then
-	input_icon="$(tmux show-option -gqv @tmux_attention_icon_input 2>/dev/null)"
 	input_on="$(tmux show-option -gqv @tmux_attention_input_on_ticks 2>/dev/null)"
 	input_off="$(tmux show-option -gqv @tmux_attention_input_off_ticks 2>/dev/null)"
 	case "$input_on" in '' | *[!0-9]* | 0) input_on=5 ;; esac
 	case "$input_off" in '' | *[!0-9]* | 0) input_off=3 ;; esac
 	input_frames=""
-	for ((i = 0; i < input_on; i++)); do input_frames+="${input_icon:-󱐋},"; done
+	for ((i = 0; i < input_on; i++)); do input_frames+="${input_icon},"; done
 	for ((i = 0; i < input_off; i++)); do input_frames+=" ,"; done
 	queue_tmux set-option -gq "@tmux_attention_input_blink" "#{A/1:${input_frames%,}}"
 else

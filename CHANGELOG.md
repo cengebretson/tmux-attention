@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Select one set of icons and animation frames with `@tmux_attention_icon_set`. Auto detects Orbit Symbols 3.0 on the server and falls back to Unicode. Use `orbit` or `unicode` for an explicit choice.
+
 ## [0.23.0] - 2026-12-16
 
 ### Added

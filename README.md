@@ -133,15 +133,34 @@ The CLI can print the format token:
 
 Put overrides before TPM loads the plugin in your main tmux config.
 
+### Icon sets
+
 ```tmux
-set -g @tmux_attention_icon_input "󱐋"
-set -g @tmux_attention_icon_blocked ""
-set -g @tmux_attention_icon_review "󰈈"
-set -g @tmux_attention_icon_done ""
-set -g @tmux_attention_icon_idle "○"
-set -g @tmux_attention_icon_snoozed "󰒲"
-set -g @tmux_attention_icon_working "✦"
-set -g @tmux_attention_icon_pinned "★"
+set -g @tmux_attention_icon_set auto
+```
+
+| Setting | Behavior |
+| --- | --- |
+| `auto` (default) | Use Orbit Symbols 3.0 when installed on the server, otherwise Unicode. |
+| `orbit` | Force Orbit Symbols, useful when the font is installed only on the terminal client. |
+| `unicode` | Use portable symbols without a custom font. |
+
+The set covers input, blocked, review, done, idle, snoozed, working and pinned.
+The input blink and working animation use the same set. Reload tmux.conf after
+installing or removing the font. Check the result with
+`tmux show-options -gqv @tmux_attention_icon_set_resolved`.
+
+Auto checks for `OrbitSymbols3-Regular.ttf` in the standard macOS or Linux
+font directories used by Orbit. A tmux server shares one set across clients
+and cannot see a remote terminal's font mapping. Choose `unicode` for mixed
+clients. Existing custom icons and frame sequences take precedence. Remove
+custom overrides from the config and unset their tmux options to return to
+the built-in set. For example, use `tmux set -gu @tmux_attention_icon_done`
+and reload. Existing Nerd Font defaults migrate on reload.
+
+### General options
+
+```tmux
 set -g @tmux_attention_permission_delay 5  # Codex, seconds. Zero is immediate.
 set -g @tmux_attention_clear_delay "4"
 set -g @tmux_attention_clear_on_view "on"
@@ -184,12 +203,11 @@ accepted and ignored.
 # status line every 100ms only while a spinner is visible, so idle windows cost
 # nothing, but each tick is a redraw on every attached client.
 set -g @tmux_attention_working_animation "on"
-set -g @tmux_attention_working_frames "✧,✦,✶,✦"
-set -g @tmux_attention_working_frame_ticks "1" # 100ms per frame
-# The robot spends most of its 10-second loop thinking, then briefly
-# looks puzzled, concentrates, smiles and gets excited.
-# It needs Nerd Fonts 3 and ignores the custom frames and ticks above.
-set -g @tmux_attention_working_style "robot" # spinner (default) or robot
+# Optional custom animation. Each tick is 100 ms.
+# set -g @tmux_attention_working_frames "a,b,c,b"
+# set -g @tmux_attention_working_frame_ticks "2"
+# The default spinner follows the chosen icon set. The legacy robot style
+# ignores custom frames and uses Orbit Visor or the Unicode spinner.
 
 # Blink the input icon while a window waits on you (5 ticks on, 3 off).
 set -g @tmux_attention_input_animation "on"
@@ -265,17 +283,15 @@ The flag `#{E:@tmux_attention_tab_pinned}` returns `1` if any pane in the window
 `1`, otherwise it returns an empty string. The check runs when tmux draws
 the tab. It needs no Orbit process and leaves icons and window names alone.
 
-### Orbit Symbols 2.3 and C+ badges
+### Orbit Symbols 3.0 and C+ badges
 
-Install both fonts from [Orbit](https://github.com/cengebretson/tmux-orbit)
-on each client. For Ghostty, map `U+F5100-U+F51E3` to `Orbit Symbols 2.3`.
-Load the Visor preset before Attention to share status icons and animation
-frames. These optional lines assume the standard TPM checkout location.
+Install [Orbit Symbols](https://github.com/cengebretson/tmux-orbit#readme)
+and configure the font mapping on each terminal client. Attention supplies
+the Visor animation and status icons without needing an Orbit checkout.
+For optional numbered badges, source Orbit's number formats before your theme.
 
 ```tmux
-source-file ~/.config/tmux/plugins/tmux-orbit/font/v2/visor.conf
 source-file ~/.config/tmux/plugins/tmux-orbit/font/v2/numbers.conf
-set -g @tmux_attention_icon_pinned "󵄜"
 ```
 
 Use `#{E:@orbit_number_outline}` in inactive window formats and
