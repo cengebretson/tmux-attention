@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Check for visible approval choices in Codex panes before raising a delayed input alert. Clear the matching bolt after approval even while the command is running.
+
 ## [0.24.0] - 2026-12-16
 
 ### Changed

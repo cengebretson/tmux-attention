@@ -647,6 +647,19 @@ assert_eq "" "$(permission_state)" "Claude completion clears its own permission"
 sleep 2
 assert_eq "review" "$(permission_state)" "queued permission cannot replace review"
 "$permission_cli" clear --target "$target_pane"
+# Simulate an approved command still running, a late prompt, and approval
+# before PostToolUse. The foreground process is a shell in this fixture.
+tmux_test set-option -g @tmux_attention_codex_prompt on
+prompt_pane=$(tmux_test new-window -d -P -F '#{pane_id}' -n prompt 'printf "Running tool"; read -r a; printf "\033[2J\033[H  1. Yes, proceed (y)\n"; read -r b; printf "\033[2J\033[HRunning tool"; sleep 30')
+"$permission_cli" permission-request --target "$prompt_pane" --source codex
+sleep 2
+assert_eq "" "$(tmux_test show-options -pqv -t "$prompt_pane" @agent_pane_attention)" "running command never raises a permission"
+tmux_test send-keys -t "$prompt_pane" Enter
+assert_eq "input" "$(wait_for_window_option "$prompt_pane" @agent_attention input)" "late Codex approval menu raises input"
+tmux_test send-keys -t "$prompt_pane" Enter
+assert_eq "" "$(wait_for_window_option "$prompt_pane" @agent_attention '')" "approval clears before the tool finishes"
+tmux_test kill-pane -t "$prompt_pane"
+tmux_test set-option -gu @tmux_attention_codex_prompt
 tmux_test set-option -g @tmux_attention_permission_delay 0
 "$permission_cli" permission-request --target "$target_pane" --source codex
 assert_eq "input" "$(permission_state)" "zero delay is immediate"

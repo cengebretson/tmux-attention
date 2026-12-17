@@ -1170,6 +1170,49 @@ show_permission() {
 	schedule_clear_if_viewed
 }
 
+# A permission hook runs before automatic review. PostToolUse can be much
+# later than approval. Ask tmux to match the visible Codex choices in place.
+delayed_permission() {
+	sleep "$delay" || return 1
+	mode=$(tmux show-options -gqv @tmux_attention_codex_prompt)
+	case "$mode" in
+		off) show_permission; return ;;
+		on) ;;
+		*)
+			case "$(tmux display-message -pt "$target" '#{pane_current_command}')" in
+				codex|codex-*|codex.exe) ;;
+				*) show_permission; return ;;
+			esac ;;
+	esac
+	choice='#{C/r:[0-9][.] (Yes#, |No#, (and tell Codex|continue without))}'
+	# Keep listening if automatic review has not yet handed off to the user.
+	while :; do
+		status=$(tmux display-message -pt "$target" "#{@agent_pending_permission}:$choice") || return 1
+		case "$status" in
+			"$source:$token:0") sleep 1 ;;
+			"$source:$token:") show_permission; return ;;
+			"$source:$token:"*) break ;;
+			*) return 0 ;;
+		esac
+	done
+	show_permission || return 1
+	# Two misses tolerate a redraw. Never retire a newer or unrelated alert.
+	misses=0
+	while sleep 1; do
+		status=$(tmux display-message -pt "$target" "#{@agent_pane_attention_id}:$choice") || return 1
+		case "$status" in
+			"$token:0") misses=$((misses + 1)) ;;
+			"$token:"*) misses=0 ;;
+			*) return 0 ;;
+		esac
+		if [ "$misses" -ge 2 ]; then
+			selected_id=$token
+			inbox_action permission-finished
+			return
+		fi
+	done
+}
+
 request_permission() {
 	delay=0
 	if [ "$source" = codex ]; then
@@ -1182,7 +1225,7 @@ request_permission() {
 		show_permission
 	else
 		# Detach all hook pipes so the agent can decide immediately.
-		(sleep "$delay" && show_permission) </dev/null >/dev/null 2>&1 &
+		(delayed_permission) </dev/null >/dev/null 2>&1 &
 	fi
 }
 

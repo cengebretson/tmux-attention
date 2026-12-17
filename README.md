@@ -683,9 +683,10 @@ pane agent stops. Permission and failure hooks set attention on their
 originating pane.
 
 Claude idle prompts are ignored. Claude permission prompts appear immediately.
-Codex permission prompts appear after five seconds by default. A resumed tool
-or completed tool clears the matching permission. The delay measures elapsed
-time, so a slow automatic approval can still appear. After upgrading, refresh
+After five seconds, tmux-attention checks for visible approval choices in
+Codex terminal panes. The bolt clears when the choices disappear, even if
+the approved tool is still running. For a custom or translated interface,
+see [prompt detection](docs/hooks.md#codex-prompt-detection). After upgrading, refresh
 [managed hooks or your dispatcher](docs/hooks.md) to enable these events.
 
 ## Test

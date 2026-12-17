@@ -122,6 +122,19 @@ completion, explicit clear, replacement alert or pane owner change invalidates
 the timer. The hooks track one outstanding permission per pane. A tool event
 from the same agent can therefore dismiss a concurrent request.
 
+### Codex prompt detection
+
+By default, delayed requests in panes running `codex`, `codex-*` or
+`codex.exe` wait for a numbered English approval choice. tmux searches the
+visible pane internally once per second. Only the match result and marker
+identity reach the script. Two consecutive misses clear that same alert.
+The watcher stops when another hook cancels or replaces the request.
+
+Use `set -g @tmux_attention_codex_prompt off` for translated or custom menus
+that use different wording, or `on` to check a pane running a wrapper.
+The default is `auto`. Other commands retain the timer in auto mode.
+A zero delay bypasses detection. Claude alerts are unchanged.
+
 When upgrading direct hooks from 0.20, rerun `scripts/install-hooks codex`
 and/or `scripts/install-hooks claude` for the agents you use. Dispatcher users
 should update their handlers with the commands above and skip direct installation.
