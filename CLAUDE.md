@@ -1,8 +1,18 @@
-# CLAUDE.md
-
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+# tmux-attention contributor guide
 
 See `README.md` for what the plugin does, its parts (TPM plugin, CLI, agent hooks), and setup.
+
+## Orbit integration
+
+Keep the plugin usable without Orbit. The entry point resolves the icon set
+at load time. Check auto, orbit and unicode in the same server, including the
+working frames, input blink and custom overrides. Orbit owns the font. Test
+the Unicode fallback with no client font dependency.
+
+Treat pane state as authoritative. Orbit reads window summaries and pane
+options and calls the CLI for marker actions. Validate the ID and expected
+snooze deadline before acknowledging, even after a delayed operation.
+Keep the eight recent events and the rolling 24-hour history compatible.
 
 ## Layout
 
@@ -17,6 +27,7 @@ See `README.md` for what the plugin does, its parts (TPM plugin, CLI, agent hook
   and optional slugs with `project set`/`project sync`/`project clear`, reads
   branch-matched worktree metadata, maps agent event names to states, `get`/`list`
   in text or JSON, prints status snippets, `doctor [--probe]`, `version`.
+- `scripts/history.sh` maintains pane event history and hourly buckets.
 - `scripts/clear-after-delay` — schedules the delayed marker clear. No-ops when the
   pane has no marker or `@tmux_attention_clear_on_view` is off; checks the configured states, pane visibility, and marker ID
   at expiry, then refreshes the window summary.

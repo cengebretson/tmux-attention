@@ -2,7 +2,9 @@
 
 [![CI](https://github.com/cengebretson/tmux-attention/actions/workflows/ci.yml/badge.svg)](https://github.com/cengebretson/tmux-attention/actions/workflows/ci.yml)
 
-Generic attention marker for terminal agents running inside tmux.
+Track requests and agent activity per tmux pane. Each window shows its
+highest-priority marker. [Orbit](https://github.com/cengebretson/tmux-orbit)
+can display the queue, agent activity and history. Attention also works on its own.
 
 ## Attention history
 
@@ -13,7 +15,7 @@ writes, clears, and stale view timers that kept a replacement marker. Each row
 shows local time, state, source, reason, and marker ID. History lives in tmux
 memory and resets when the pane is claimed, disowned, or closed.
 
-Orbit 0.3.0 can search the last 24 hours per open pane. Events displaced
+Orbit 0.3.0 and later can search the last 24 hours per open pane. Events displaced
 from the eight slots above rotate through 25 hourly pane options. Orbit
 filters by event time. An inactive pane can retain expired data in memory
 until a slot is reused or the pane resets. No history file is written.
@@ -25,7 +27,8 @@ every retained marker ID.
 
 ### Inbox actions
 
-The tmux-fzf-jump inbox uses the marker ID captured when it listed a pane.
+Orbit captures each marker ID when listing a request. Acknowledgements also
+check the snooze deadline so a delayed action cannot clear a replacement.
 To do the same from a script, read `marker_id` from `tmux-attention get --format json`
 and pass it to one of these commands.
 
@@ -78,6 +81,9 @@ set -g @plugin 'cengebretson/tmux-attention'
 ```
 
 Then press `prefix + I` to install plugins, or run TPM's install command.
+
+If you also use Orbit, load it before Attention. Orbit can install its font
+with `@orbit-install-font on`. Font installation and marker hooks are separate.
 
 After TPM installs the plugin, run setup. With no target, setup installs Codex
 hooks and writes a managed status snippet to `~/.tmux.conf`:
@@ -195,7 +201,7 @@ set -g @catppuccin_window_current_text "#{E:@tmux_attention_status}#W"
 
 ### tmux 3.8 extras
 
-Two opt-in features use tmux 3.8 additions. On older servers the options are
+These opt-in features use tmux 3.8 additions. On older servers the options are
 accepted and ignored.
 
 ```tmux
@@ -823,8 +829,8 @@ ln -s ~/.config/tmux/plugins/tmux-attention/scripts/tmux-attention ~/.local/bin/
 
 ## Related Plugins
 
-- [tmux-fzf-jump](https://github.com/cengebretson/tmux-fzf-jump) switches to any
-  tmux session, window, or pane with fzf and can display `tmux-attention` states.
+- [tmux-orbit](https://github.com/cengebretson/tmux-orbit) provides the workspace picker, agent dashboard, history and Orbit Symbols.
+- [tmux-fzf-jump](https://github.com/cengebretson/tmux-fzf-jump) remains available for existing fzf setups.
 
 ## License
 
