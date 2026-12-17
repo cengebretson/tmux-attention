@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-16
+
 ### Added
 
 - Expose an optional window Git state for themes that display modified, staged and conflicted projects separately from the project label.
@@ -524,7 +526,8 @@ who can run tmux can set the option too.
   server and a GitHub Actions CI workflow running ShellCheck and the tests.
 - Documentation: `README.md` and `docs/hooks.md`.
 
-[Unreleased]: https://github.com/cengebretson/tmux-attention/compare/v0.22.1...HEAD
+[Unreleased]: https://github.com/cengebretson/tmux-attention/compare/v0.23.0...HEAD
+[0.23.0]: https://github.com/cengebretson/tmux-attention/compare/v0.22.1...v0.23.0
 [0.22.1]: https://github.com/cengebretson/tmux-attention/compare/v0.22.0...v0.22.1
 [0.22.0]: https://github.com/cengebretson/tmux-attention/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/cengebretson/tmux-attention/compare/v0.20.0...v0.21.0
